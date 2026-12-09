@@ -2,7 +2,6 @@ from typing import Tuple
 
 import numpy as np
 from scipy import stats
-from statsmodels.stats.multitest import multipletests
 
 from .base_classes import Setup
 
@@ -10,13 +9,12 @@ from .base_classes import Setup
 def multiple_comparison_correction(weights, pvalue, setup) -> Tuple[np.ndarray, np.ndarray]:
     """Correct the edge p-values for multiple comparisons and zero non-significant edges.
 
-    Allowed corrections are described in:
-    https://www.statsmodels.org/dev/generated/statsmodels.stats.multitest.multipletests.html
+    Allowed corrections: "fdr_bh" (Benjamini-Hochberg), "fdr_by" (Benjamini-Yekutieli), "bonferroni".
     """
     rows, cols = np.shape(weights)
     iu = np.triu_indices(rows, k=1)
 
-    _, qvalue_tri, _, _ = multipletests(pvalue[iu], method=setup.correction_type)
+    qvalue_tri = adjust_pvalues(pvalue[iu], setup.correction_type)
 
     qvalue_corrected = np.zeros((rows, cols))
     qvalue_corrected[iu] = qvalue_tri
@@ -28,6 +26,17 @@ def multiple_comparison_correction(weights, pvalue, setup) -> Tuple[np.ndarray, 
     weights_corrected = np.where(significant, weights, 0.0) + np.eye(rows)
 
     return weights_corrected, qvalue_corrected
+
+
+def adjust_pvalues(pvalues: np.ndarray, method: str) -> np.ndarray:
+    pvalues = np.asarray(pvalues, dtype=float)
+    if method == "fdr_bh":
+        return stats.false_discovery_control(pvalues, method="bh")
+    if method == "fdr_by":
+        return stats.false_discovery_control(pvalues, method="by")
+    if method == "bonferroni":
+        return np.minimum(pvalues * pvalues.size, 1.0)
+    raise ValueError(f"Unknown correction type: {method}")
 
 
 def threshold_correction(

@@ -5,7 +5,6 @@ import pickle
 
 import numpy as np
 from scipy.special import logsumexp
-from statsmodels.stats.multitest import multipletests
 
 from src.base_classes import MSComputations
 from src.mbn_builder import compute_representative_mbn
@@ -38,7 +37,13 @@ def test_fdr_uses_upper_triangle_only():
     _, q = multiple_comparison_correction(w, p, S)
 
     iu = np.triu_indices(8, k=1)
-    expected = multipletests(p[iu], method="fdr_bh")[1]
+    # Benjamini-Hochberg reference: q_(i) = min_{k>=i} p_(k) * m / k
+    pu = p[iu]
+    m = pu.size
+    order = np.argsort(pu)
+    q_sorted = np.minimum.accumulate((pu[order] * m / np.arange(1, m + 1))[::-1])[::-1]
+    expected = np.empty(m)
+    expected[order] = np.minimum(q_sorted, 1.0)
     assert np.allclose(q[iu], expected)
     assert np.allclose(q, q.T)
     assert np.all(np.diag(q) == 0)

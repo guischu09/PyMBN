@@ -1,6 +1,6 @@
 # PyMBN: Python Multiple-Sampling Brain Networks 🧠
 
-[![Python 3.10](https://img.shields.io/badge/python-3.10-blue.svg)](https://www.python.org/downloads/release/python-3100/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 
 PyMBN is a Python implementation of the Multiple Sampling (MS) scheme for constructing stable Metabolic Brain Networks, as proposed in our [research paper](https://doi.org/10.1162/netn.a.23).
 
@@ -21,7 +21,7 @@ PyMBN is a Python implementation of the Multiple Sampling (MS) scheme for constr
 1. **Set up Environment** (requires [micromamba](https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html))
 ```bash
 # Create and activate environment
-micromamba create -n pymbn python=3.10 pip -c conda-forge
+micromamba create -n pymbn python=3.14 pip -c conda-forge  # any Python >= 3.10 works
 micromamba activate pymbn
 
 # Install dependencies

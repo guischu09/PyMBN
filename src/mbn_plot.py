@@ -10,12 +10,11 @@ import matplotlib.pyplot as plt
 import nibabel as nib
 import numpy as np
 import pandas as pd
-import seaborn as sns
 import open3d as o3d
-from mne_connectivity.viz import plot_connectivity_circle
 from skimage import measure
 
 from .base_classes import Setup
+from .circle_plot import plot_connectivity_circle
 from .data_importer import PetData
 import logging
 
@@ -281,27 +280,24 @@ def plot_heatmap(
     elif type(labels) != list:
         raise ValueError("Non supported type. Supported types are List[str] and str.")
 
-    if type(network) == np.ndarray:
-        network = pd.DataFrame(network, columns=labels, index=labels)
-    elif type(network) == str:
+    if type(network) == str:
         network = pd.read_csv(network).values
-    else:
+    elif type(network) != np.ndarray:
         raise ValueError("Non supported type. Supported types are np.ndarray and str.")
 
-    mask = np.isin(network, 0)
+    # Zero entries (non-significant edges) are left blank.
+    data = np.ma.masked_equal(np.asarray(network, dtype=float), 0)
 
-    # Plot heatmap
     fig, ax = plt.subplots(1, 1, figsize=(12, 10))
+    mesh = ax.pcolormesh(data, cmap=cmap, vmin=v_min, vmax=1, edgecolors="k", linewidth=0.05)
+    fig.colorbar(mesh, ax=ax)
 
-    # Plot heatmap figure. We believe that setting the labels in the x axis looks prettier.
-    # Change xticklabels to True if you want to display the labels in the x axis of the heatmap as well.
-    sns.heatmap(network, mask=mask, vmin=v_min, vmax=1, cmap=cmap, linecolor="k", linewidths=0.05, xticklabels=False)
-
-    ax.set_ylabel("")
-    ax.set_xlabel("")
-
-    plt.yticks(rotation=0)
-    plt.xticks(rotation=45)
+    # Row 0 at the top, ROI labels only on the y axis.
+    ax.invert_yaxis()
+    ax.set_yticks(np.arange(len(labels)) + 0.5, labels, rotation=0)
+    ax.set_xticks([])
+    for spine in ax.spines.values():
+        spine.set_visible(False)
 
     # Saves figure
     fig.savefig(output_path)
