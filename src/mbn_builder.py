@@ -4,8 +4,9 @@ import numpy as np
 from scipy import linalg
 from scipy.special import logsumexp
 
-from .base_classes import MSComputations, Setup
+from .base_classes import MBNMethod, MSComputations, NetworkBuild, Representative, Setup
 from .conventional_method import compute_conventional
+from .mbn_statistics import compute_network_weights
 from .data_importer import PetData
 from .ms_scheme import compute_ms
 
@@ -17,20 +18,56 @@ def build_network(data: PetData, setup: Setup) -> Tuple[np.ndarray, Optional[np.
     the (n_vois**2, n_samples, n_groups) collection of corrected sampled networks
     (None for the conventional method).
     """
-    if setup.mbn_method == "ms_scheme":
-        ms_data = compute_ms(data, setup)
-        group_networks, _ = compute_representative_mbn(ms_data, setup)
-        return group_networks, ms_data.weights_corrected
+    build = build_network_details(data, setup)
+    return build.networks, build.samples
 
-    if setup.mbn_method == "conventional":
-        group_networks, _ = compute_conventional(data, setup)
-        return group_networks, None
+
+def build_network_details(data: PetData, setup: Setup) -> NetworkBuild:
+    """Like build_network, but also returns the raw (uncorrected) correlation matrices."""
+    if setup.mbn_method == MBNMethod.MS_SCHEME:
+        ms_data = compute_ms(data, setup)
+        corr_index = representative_indices(ms_data, setup)
+        networks, _ = _select_representatives(ms_data, corr_index)
+        raw_networks = _select_raw(ms_data, corr_index)
+        return NetworkBuild(networks, raw_networks, ms_data.weights_corrected, ms_data.weights_noncorrected)
+
+    if setup.mbn_method == MBNMethod.CONVENTIONAL:
+        networks, _ = compute_conventional(data, setup)
+        raw_networks = np.stack([compute_network_weights(x, setup)[0] for x, _ in data], axis=-1)
+        return NetworkBuild(networks, raw_networks)
 
     raise ValueError(f"Unknown mbn_method: {setup.mbn_method!r} (expected 'ms_scheme' or 'conventional')")
 
 
+def representative_indices(ms_data: MSComputations, setup: Setup) -> np.ndarray:
+    """Index, per group, of the MS sample chosen as representative by setup.criteria_representation."""
+    OPTIONS = {
+        Representative.MEAN: lambda ms: _closest_to_center(ms, np.nanmean),
+        Representative.MEDIAN: lambda ms: _closest_to_center(ms, np.nanmedian),
+        Representative.MODE: _mode_index,
+        Representative.GEODESIC: _geodesic_index,
+    }
+    if setup.criteria_representation not in OPTIONS:
+        raise ValueError(
+            f"Unknown criteria_representation: {setup.criteria_representation!r} "
+            f"(expected one of {sorted(OPTIONS)})"
+        )
+    return OPTIONS[setup.criteria_representation](ms_data)
+
+
+def _select_raw(ms: MSComputations, corr_index: np.ndarray) -> np.ndarray:
+    n_row, _, n_class = np.shape(ms.weights_noncorrected)
+    dim = int(np.sqrt(n_row))
+    return np.stack([ms.weights_noncorrected[:, corr_index[u], u].reshape(dim, dim) for u in range(n_class)], axis=-1)
+
+
 def compute_representative_mbn(ms_data: MSComputations, setup: Setup) -> Tuple[np.ndarray, np.ndarray]:
-    OPTIONS = {"mean": mean_mbn, "median": median_mbn, "mode": mode_mbn, "geodesic": geodesic_mbn}
+    OPTIONS = {
+        Representative.MEAN: mean_mbn,
+        Representative.MEDIAN: median_mbn,
+        Representative.MODE: mode_mbn,
+        Representative.GEODESIC: geodesic_mbn,
+    }
 
     if setup.criteria_representation not in OPTIONS:
         raise ValueError(
@@ -84,6 +121,11 @@ def median_mbn(ms: MSComputations) -> Tuple[np.ndarray, np.ndarray]:
 
 
 def mode_mbn(ms: MSComputations, chunk_size: int = 512) -> Tuple[np.ndarray, np.ndarray]:
+    """Mode criterion (Supporting Information, Eqs. S1-S4); see _mode_index."""
+    return _select_representatives(ms, _mode_index(ms, chunk_size))
+
+
+def _mode_index(ms: MSComputations, chunk_size: int = 512) -> np.ndarray:
     """Mode criterion (Supporting Information, Eqs. S1-S4).
 
     The posterior p(M^k | Phi) is a mixture of isotropic Gaussians (U x V = I) centered
@@ -108,10 +150,15 @@ def mode_mbn(ms: MSComputations, chunk_size: int = 512) -> Tuple[np.ndarray, np.
 
         corr_index[u] = np.argmax(log_post)
 
-    return _select_representatives(ms, corr_index)
+    return corr_index
 
 
 def geodesic_mbn(ms: MSComputations) -> Tuple[np.ndarray, np.ndarray]:
+    """Experimental geodesic criterion; see _geodesic_index."""
+    return _select_representatives(ms, _geodesic_index(ms))
+
+
+def _geodesic_index(ms: MSComputations) -> np.ndarray:
     """Experimental: the sample closest to the mean matrix under the affine-invariant (geodesic)
     distance between symmetric positive definite matrices. Not part of the published method."""
     n_row, n_samples, n_class = np.shape(ms.weights_noncorrected)
@@ -131,7 +178,7 @@ def geodesic_mbn(ms: MSComputations) -> Tuple[np.ndarray, np.ndarray]:
 
         corr_index[u] = np.argmin(geo_dists)
 
-    return _select_representatives(ms, corr_index)
+    return corr_index
 
 
 def _is_spd(mat: np.ndarray, eps: float = 1e-6) -> bool:
@@ -159,3 +206,31 @@ def f_dist_geodesic(Q1, Q2):
     dg = np.sqrt(np.sum(np.log(e) ** 2))
 
     return dg
+
+
+def build_group_network(x: np.ndarray, setup: Setup, seed: Optional[int] = None) -> Tuple[np.ndarray, np.ndarray]:
+    """Build one group's network from its (subjects x regions) data with the pipeline chosen in ``setup``.
+
+    Returns the corrected network and the raw correlation matrix it comes from. Used to rebuild networks for
+    permutation tests and bootstrap replicates, so it must stay equivalent to build_network_details.
+    """
+    if setup.mbn_method == MBNMethod.MS_SCHEME:
+        from .ms_scheme import sample_data
+
+        wc, pc, wn, pn, prob = sample_data((x, ""), setup, seed=seed, progress=False)
+        mask = (prob > setup.theta).ravel()
+        wc[~mask, :] = 0
+        pc[~mask, :] = 1
+        ms = MSComputations(wc[:, :, None], pc[:, :, None], wn[:, :, None], pn[:, :, None])
+        idx = int(representative_indices(ms, setup)[0])
+        n = x.shape[1]
+        return wc[:, idx].reshape(n, n), wn[:, idx].reshape(n, n)
+
+    if setup.mbn_method == MBNMethod.CONVENTIONAL:
+        from .conventional_method import build_convetional_mbn
+
+        network, _ = build_convetional_mbn(x, setup)
+        raw, _ = compute_network_weights(x, setup)
+        return network, raw
+
+    raise ValueError(f"Unknown mbn_method: {setup.mbn_method!r} (expected 'ms_scheme' or 'conventional')")

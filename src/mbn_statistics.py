@@ -3,13 +3,13 @@ from typing import Tuple
 import numpy as np
 from scipy import stats
 
-from .base_classes import Setup
+from .base_classes import CorrectionType, Setup, WeightType
 
 
 def multiple_comparison_correction(weights, pvalue, setup) -> Tuple[np.ndarray, np.ndarray]:
     """Correct the edge p-values for multiple comparisons and zero non-significant edges.
 
-    Allowed corrections: "fdr_bh" (Benjamini-Hochberg), "fdr_by" (Benjamini-Yekutieli), "bonferroni".
+    Allowed corrections: see CorrectionType.
     """
     rows, cols = np.shape(weights)
     iu = np.triu_indices(rows, k=1)
@@ -30,11 +30,11 @@ def multiple_comparison_correction(weights, pvalue, setup) -> Tuple[np.ndarray, 
 
 def adjust_pvalues(pvalues: np.ndarray, method: str) -> np.ndarray:
     pvalues = np.asarray(pvalues, dtype=float)
-    if method == "fdr_bh":
+    if method == CorrectionType.FDR_BH:
         return stats.false_discovery_control(pvalues, method="bh")
-    if method == "fdr_by":
+    if method == CorrectionType.FDR_BY:
         return stats.false_discovery_control(pvalues, method="by")
-    if method == "bonferroni":
+    if method == CorrectionType.BONFERRONI:
         return np.minimum(pvalues * pvalues.size, 1.0)
     raise ValueError(f"Unknown correction type: {method}")
 
@@ -56,7 +56,7 @@ def threshold_correction(
 
 
 def compute_network_weights(data: np.ndarray, setup: Setup) -> Tuple[np.ndarray, np.ndarray]:
-    if setup.weights == "pearson_correlation":
+    if setup.weights == WeightType.PEARSON:
         coeff, pvalue = pearson_correlation(data)
     else:
         raise ValueError("Invalid weight type")

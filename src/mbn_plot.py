@@ -1,3 +1,5 @@
+import contextlib
+import ctypes
 import itertools
 import os
 import shutil
@@ -13,10 +15,12 @@ import pandas as pd
 import open3d as o3d
 from skimage import measure
 
-from .base_classes import Setup
+from .base_classes import BrainType, Setup
 from .circle_plot import plot_connectivity_circle
 from .data_importer import PetData
 import logging
+
+logger = logging.getLogger(__name__)
 
 
 def get_output_dir(clobber: bool = False) -> str:
@@ -86,9 +90,9 @@ class NetworkPlotter:
         for g, group in enumerate(self.group_names):
             network = self.networks[:, :, g]
             output_path = os.path.join(self.results_dir, f"{group}_heatmap.{self.setup.output_format}")
-            logging.info(f">> Plotting heatmap for group {group}")
+            logger.info(f"Plotting heatmap for group {group}")
             plot_heatmap(network=network, labels=self.labels_path, output_path=output_path, v_min=self.v_min)
-            logging.info(f">> Heatmap saved to {output_path}")
+            logger.info(f"Heatmap saved to {output_path}")
 
     def plot_networks_2d(
         self, facecolor: str = "white", textcolor: str = "black", cmap: str = "turbo", interactive: bool = False
@@ -181,7 +185,7 @@ def plot_networks_3d(
         min_value = get_vmin(networks)
 
     if output_format != "png":
-        logging.warning("3D plots are only available in png format.")
+        logger.warning("3D plots are only available in png format.")
 
     group_names = get_group_names(data)
 
@@ -265,7 +269,7 @@ def plot_networks_heatmaps(
         network = networks[:, :, g]
         output_path = os.path.join(results_dir, f"{group}_heatmap.{output_format}")
         plot_heatmap(network=network, labels=labels_path, output_path=output_path, v_min=min_value, cmap=color_map)
-        logging.info(f">> Heatmap image saved to {output_path}")
+        logger.info(f"Heatmap image saved to {output_path}")
 
 
 def plot_heatmap(
@@ -435,19 +439,19 @@ def plot_3d(
     for i in range(len(labels)):
         adjSizes.append(sizes[i] ** 1.7 + NODE_SIZE_CTE)
 
-    if brain_type == "mice/rat":
+    if brain_type == BrainType.MICE_RAT:
         NODE_MAX_SIZE = 0.65
-    if brain_type == "human":
+    if brain_type == BrainType.HUMAN:
         NODE_MAX_SIZE = 8
 
     adjSizes = adjSizes / np.max(adjSizes) * NODE_MAX_SIZE
 
     ##### Open3D scene ###
-    if brain_type == "mice/rat":
+    if brain_type == BrainType.MICE_RAT:
         view = (-55, 54, 71)  # mayavi-style (azimuth, elevation, distance) that looks well for rodent brains
         rtube = 0.03
         node_color = (1.0, 1.0, 1.0)
-    elif brain_type == "human":
+    elif brain_type == BrainType.HUMAN:
         view = (180, 90, 546)
         rtube = 0.08
         node_color = (0.0, 0.0, 0.58)
@@ -492,8 +496,9 @@ def plot_3d(
             [brain_mesh, edges_mesh, nodes_mesh], window_name=os.path.basename(output_path), width=1000, height=1000
         )
     else:
-        _render_offscreen(brain_mesh, edges_mesh, nodes_mesh, center, eye, output_path)
-        logging.info(f">> 3D brain image saved to {output_path}")
+        with _silence_native_output():
+            _render_offscreen(brain_mesh, edges_mesh, nodes_mesh, center, eye, output_path)
+        logger.info(f"3D brain image saved to {output_path}")
 
 
 CAMERA_FOV_DEG = 30.0
@@ -525,6 +530,32 @@ def _make_tube(p0, p1, radius: float, color) -> o3d.geometry.TriangleMesh:
     tube.translate((p0 + p1) / 2)
     tube.paint_uniform_color(color)
     return tube
+
+
+def _flush_c_stdio() -> None:
+    try:
+        ctypes.CDLL(None).fflush(None)
+    except (OSError, AttributeError):  # no C runtime symbols available (e.g. Windows)
+        pass
+
+
+@contextlib.contextmanager
+def _silence_native_output():
+    """Discard what native code (Open3D's Filament renderer) writes directly to stdout/stderr."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    saved = [os.dup(1), os.dup(2)]
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(devnull, 1)
+        os.dup2(devnull, 2)
+        yield
+    finally:
+        _flush_c_stdio()  # native output is buffered; flush it while it still goes to /dev/null
+        os.dup2(saved[0], 1)
+        os.dup2(saved[1], 2)
+        for fd in (*saved, devnull):
+            os.close(fd)
 
 
 def _render_offscreen(

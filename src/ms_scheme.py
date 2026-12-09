@@ -1,11 +1,10 @@
-import logging
 from typing import Optional, Tuple
 
 import numpy as np
 from joblib import Parallel, delayed
-from tqdm import tqdm
 
-from .base_classes import MSComputations, Setup
+from .base_classes import MSComputations, SamplingType, Setup
+from .console import track
 from .data_importer import PetData
 from .mbn_statistics import (
     compute_network_weights,
@@ -46,8 +45,9 @@ def multiple_sampling_scheme(
     # regardless of whether groups are processed sequentially or in parallel workers.
     seeds = np.random.randint(0, 2**31 - 1, size=n_classes)
 
+    # Per-sample progress bars only make sense when the groups run in this process.
     output = Parallel(n_jobs=n_workers)(
-        delayed(sample_data)(data[c], setup, seed=int(seeds[c])) for c in tqdm(range(n_classes))
+        delayed(sample_data)(data[c], setup, seed=int(seeds[c]), progress=n_workers == 1) for c in range(n_classes)
     )
 
     weights_corrected, pval_corrected, weights_noncorrected, pval_noncorrected, prob_mat = zip(*output)
@@ -61,7 +61,7 @@ def multiple_sampling_scheme(
 
 
 def sample_data(
-    data_group: tuple, setup: Setup, seed: Optional[int] = None
+    data_group: tuple, setup: Setup, seed: Optional[int] = None, progress: bool = True
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Generate setup.n_samples networks for one group (Algorithm 1, lines 2-6, plus the Pmap of Eq. 3).
 
@@ -81,9 +81,9 @@ def sample_data(
 
     n_rows = data_group[0].shape[0]
 
-    logging.info(f">> Generating {setup.n_samples} {setup.random_type} samples for group {data_group[1]}")
     # Generate multiple networks
-    for k in tqdm(range(setup.n_samples)):
+    description = f"{setup.n_samples} {setup.random_type} networks of {data_group[1]}"
+    for k in track(range(setup.n_samples), description, disable=not progress):
         new_rows = gen_rows(setup, n_rows)
         gen_data = data_group[0][new_rows, :]
 
@@ -119,10 +119,10 @@ def sample_data(
 
 
 def gen_rows(setup: Setup, n_rows: int) -> np.ndarray:
-    if setup.random_type == "bootstrap":
+    if setup.random_type == SamplingType.BOOTSTRAP:
         # Bootstrap Indices (i.e. random select repeated indices within some interval)
         new_rows = np.random.randint(n_rows, size=n_rows)
-    elif setup.random_type == "subsampling":
+    elif setup.random_type == SamplingType.SUBSAMPLING:
         min_remov = getattr(setup, "min_remov", 0.005)
         max_remov = getattr(setup, "max_remov", 0.10)
         # generate a random removal proportion between [min_remov, max_remov]
