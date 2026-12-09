@@ -3,11 +3,22 @@ import sys
 import tkinter as tk
 from tkinter import filedialog
 
-from .base_classes import InputHelper, Setup, SetupHelper
+from .base_classes import (
+    BrainType,
+    CorrectionType,
+    DataBalance,
+    InputHelper,
+    MBNMethod,
+    OutputFormat,
+    Representative,
+    SamplingType,
+    Setup,
+    SetupHelper,
+    WeightType,
+)
 import logging
 
-
-logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 
 class TkInput(InputHelper):
@@ -68,7 +79,7 @@ class TkInput(InputHelper):
     @staticmethod
     def is_valid_input(filepath: str):
         if not filepath:
-            print("Exiting program.")
+            logger.info("No file selected, exiting.")
             sys.exit(0)
         elif os.path.exists(filepath):
             return True
@@ -109,7 +120,7 @@ class ManualInput(InputHelper):
     @staticmethod
     def is_valid_input(filepath: str):
         if not filepath:
-            print("Exiting program.")
+            logger.info("No file selected, exiting.")
             sys.exit(0)
         elif os.path.exists(filepath):
             return True
@@ -124,21 +135,20 @@ class ManualSetup(SetupHelper):
     def get_parameters(self) -> Setup:
         return Setup(
             alpha=0.05,
-            theta=0.95,
+            theta=0.95,  # probability map threshold, paper: theta = 1 - alpha
             threshold=0.3,
-            weights="pearson_correlation",
-            correction_type="fdr_bh",
-            criteria_representation="mean",  # "mean" #geodesic
-            data_balance="imbalanced",
+            weights=WeightType.PEARSON,
+            correction_type=CorrectionType.FDR_BH,
+            criteria_representation=Representative.MEAN,
+            data_balance=DataBalance.IMBALANCED,
             n_samples_measures=30,
             plot_3d=True,
-            brain_type="mice/rat",
+            brain_type=BrainType.MICE_RAT,
             which_plot="heatmap",
-            output_format="png",
-            mbn_method="ms_scheme",  # "ms_scheme", "conventional"
-            probability_treshold=0.95,
+            output_format=OutputFormat.PNG,
+            mbn_method=MBNMethod.MS_SCHEME,
             n_samples=100,
-            random_type="bootstrap",
+            random_type=SamplingType.BOOTSTRAP,
             interactive=True,
             seed=13,
         )

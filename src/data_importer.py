@@ -3,7 +3,7 @@ from typing import List, NewType, Tuple
 import numpy as np
 import pandas as pd
 
-from .base_classes import Setup
+from .base_classes import DataBalance, Setup
 from .ui_parser import TkInput as DataParser
 
 PetData = NewType("PetData", List[Tuple[np.array, str]])
@@ -17,11 +17,7 @@ def data_import(setup: Setup) -> Tuple[PetData, str, str, str]:
 
 
 def process_data(data_path: str, setup: Setup) -> PetData:
-    OPTIONS = {
-        "imbalanced": process_imbalanced,
-        "undersampled": process_undersampled,
-        "ADASYN": process_adasyn,
-    }
+    OPTIONS = {DataBalance.IMBALANCED: process_imbalanced}
 
     process_fc = OPTIONS[setup.data_balance]
 
