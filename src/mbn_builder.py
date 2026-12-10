@@ -217,7 +217,8 @@ def build_group_network(x: np.ndarray, setup: Setup, seed: Optional[int] = None)
     if setup.mbn_method == MBNMethod.MS_SCHEME:
         from .ms_scheme import sample_data
 
-        wc, pc, wn, pn, prob = sample_data((x, ""), setup, seed=seed, progress=False)
+        # Only the networks are used here, so p-values that cannot be significant are skipped.
+        wc, pc, wn, pn, prob = sample_data((x, ""), setup, seed=seed, progress=False, exact_pvalues=False)
         mask = (prob > setup.theta).ravel()
         wc[~mask, :] = 0
         pc[~mask, :] = 1

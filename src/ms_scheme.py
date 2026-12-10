@@ -1,4 +1,4 @@
-from typing import Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 from joblib import Parallel, delayed
@@ -61,12 +61,15 @@ def multiple_sampling_scheme(
 
 
 def sample_data(
-    data_group: tuple, setup: Setup, seed: Optional[int] = None, progress: bool = True
+    data_group: tuple, setup: Setup, seed: Optional[int] = None, progress: bool = True, exact_pvalues: bool = True
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Generate setup.n_samples networks for one group (Algorithm 1, lines 2-6, plus the Pmap of Eq. 3).
 
     Returns flattened (n_vois**2, n_samples) arrays of corrected/non-corrected weights and
     p-values, and the (n_vois, n_vois) probability map.
+
+    With ``exact_pvalues=False`` the networks are the same, but p-values that cannot be significant are reported as
+    1 (much faster; see mbn_statistics.pearson_correlation). For callers that only use the networks.
     """
     if seed is not None:
         np.random.seed(seed)
@@ -79,16 +82,20 @@ def sample_data(
     acc_pval_noncorrected = np.zeros((n_vois**2, setup.n_samples))
     prob_mat = np.zeros((n_vois, n_vois))
 
-    n_rows = data_group[0].shape[0]
+    x = data_group[0]
+    n_rows = x.shape[0]
 
-    # Generate multiple networks
+    # Draw every sample's subjects first (same random sequence as drawing them one at a time).
+    rows = [gen_rows(setup, n_rows) for _ in range(setup.n_samples)]
+
+    # Samples of equal size are processed together as a stack (bootstrap samples always are).
+    batches = _batches(rows, BATCH_SIZE)
     description = f"{setup.n_samples} {setup.random_type} networks of {data_group[1]}"
-    for k in track(range(setup.n_samples), description, disable=not progress):
-        new_rows = gen_rows(setup, n_rows)
-        gen_data = data_group[0][new_rows, :]
+    for idx in track(batches, description, disable=not progress):
+        gen_data = x[np.stack([rows[k] for k in idx])]  # (batch, subjects, regions)
 
         # Compute network weights (e.g Pearson correlation), Eq. 1
-        weights, pvalue = compute_network_weights(gen_data, setup)
+        weights, pvalue = compute_network_weights(gen_data, setup, None if exact_pvalues else setup.alpha)
 
         # Apply multiple comparison correction (e.g. fdr, bonferroni)
         weights_corrected, pvalue_corrected = multiple_comparison_correction(weights, pvalue, setup)
@@ -97,15 +104,15 @@ def sample_data(
         weights_corrected, pvalue_corrected = threshold_correction(weights_corrected, pvalue_corrected, setup)
 
         # Accumulate corrected weights for each sample
-        acc_weights_corrected[:, k] = weights_corrected.ravel()
-        acc_pval_corrected[:, k] = pvalue_corrected.ravel()
+        acc_weights_corrected[:, idx] = weights_corrected.reshape(len(idx), -1).T
+        acc_pval_corrected[:, idx] = pvalue_corrected.reshape(len(idx), -1).T
 
         # Accumulate non corrected weights (raw M^k used by the representative criteria)
-        acc_weights_noncorrected[:, k] = weights.ravel()
-        acc_pval_noncorrected[:, k] = pvalue.ravel()
+        acc_weights_noncorrected[:, idx] = weights.reshape(len(idx), -1).T
+        acc_pval_noncorrected[:, idx] = pvalue.reshape(len(idx), -1).T
 
         # Accumulate binary maps, Eq. 3
-        prob_mat += (weights_corrected != 0).astype("uint8")
+        prob_mat += (weights_corrected != 0).sum(axis=0)
 
     # Normalize prob_mat
     prob_mat = prob_mat / setup.n_samples
@@ -116,6 +123,17 @@ def sample_data(
         acc_pval_noncorrected,
         prob_mat,
     )
+
+
+BATCH_SIZE = 128  # samples per stack; bounds memory to about BATCH_SIZE * subjects * regions floats
+
+
+def _batches(rows: List[np.ndarray], size: int) -> List[List[int]]:
+    """Indices of the samples grouped into stacks of at most ``size`` samples with the same number of rows."""
+    by_length: Dict[int, List[int]] = {}
+    for k, r in enumerate(rows):
+        by_length.setdefault(len(r), []).append(k)
+    return [ks[i : i + size] for ks in by_length.values() for i in range(0, len(ks), size)]
 
 
 def gen_rows(setup: Setup, n_rows: int) -> np.ndarray:

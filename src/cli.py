@@ -77,8 +77,9 @@ def run(
                                            rich_help_panel=FIGURES)] = True,
     brain_type: Annotated[BrainType, typer.Option(help="Species, for the 3D figure.",
                                                   rich_help_panel=FIGURES)] = BrainType.MICE_RAT,
-    output_format: Annotated[OutputFormat, typer.Option(help="Format of the network figures.",
-                                                        rich_help_panel=FIGURES)] = OutputFormat.PNG,
+    formats: Annotated[List[OutputFormat], typer.Option(
+        "--format", help="Figure format; repeat for several. The 3D brain is always PNG.",
+        rich_help_panel=FIGURES)] = [OutputFormat.PNG, OutputFormat.PDF, OutputFormat.SVG],
     measures: Annotated[bool, typer.Option(help="Graph measures, group statistics and their figures.",
                                            rich_help_panel=MEASURES)] = True,
     n_permutations: Annotated[int, typer.Option(min=0, help="Permutations per group comparison.",
@@ -94,11 +95,20 @@ def run(
     output_dir: Annotated[Path, typer.Option(help="Where results are written.", rich_help_panel=GENERAL)] = Path(
         "results"),
     seed: Annotated[int, typer.Option(help="Random seed.", rich_help_panel=GENERAL)] = 13,
-    workers: Annotated[int, typer.Option(help="Parallel workers (-1: all cores).", rich_help_panel=GENERAL)] = 1,
+    workers: Annotated[int, typer.Option(help="Parallel workers (-1: all cores).", rich_help_panel=GENERAL)] = -1,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Debug logging.", rich_help_panel=GENERAL)] = False,
 ):
     """Build the group networks, draw them and compute and compare their graph measures."""
     configure_logging(verbose)
+
+    if measures:  # fail now, not after building the networks
+        from .native import NativeBuildError, library
+
+        try:
+            library()
+        except NativeBuildError as e:
+            console.print(f"[red]{e}[/red]")
+            raise typer.Exit(1)
 
     from .data_importer import process_data
     from .mbn_builder import build_network_details
@@ -115,7 +125,7 @@ def run(
         plot_3d=brain_3d,
         brain_type=brain_type,
         which_plot="all",
-        output_format=output_format,
+        output_format=formats[0],
         mbn_method=method,
         n_samples=n_samples,
         random_type=sampling,
@@ -131,6 +141,7 @@ def run(
         alpha=stats_alpha,
         correction_type=correction,
         output_dir=str(output_dir / "graph_measures"),
+        figure_formats=tuple(str(f) for f in formats),
         seed=seed,
         n_workers=workers,
     )
@@ -146,7 +157,7 @@ def run(
     _log_networks(pet_data, build)
 
     if figures:
-        _draw_networks(pet_data, build, labels, coords, atlas, setup, output_dir)
+        _draw_networks(pet_data, build, labels, coords, atlas, setup, formats, output_dir)
 
     if measures:
         from .mbn_graph_analysis import run_graph_analysis
@@ -235,18 +246,24 @@ def _log_networks(pet_data, build) -> None:
         log.info(f"Network of {name}: {n_edges} edges (density {2 * n_edges / (n * (n - 1)):.2f})")
 
 
-def _draw_networks(pet_data, build, labels, coords, atlas, setup, output_dir: Path) -> None:
+def _draw_networks(pet_data, build, labels, coords, atlas, setup, formats, output_dir: Path) -> None:
     from .mbn_plot import plot_networks_2d, plot_networks_3d, plot_networks_heatmaps
 
     out = str(output_dir)
     os.makedirs(out, exist_ok=True)
     with console.status("Drawing the networks..."):
-        plot_networks_heatmaps(pet_data, build.networks, str(labels), output_format=setup.output_format,
-                               results_dir=out)
-        plot_networks_2d(pet_data, build.networks, str(labels), output_format=setup.output_format, results_dir=out)
+        for fmt in dict.fromkeys(formats):  # unique, in order
+            plot_networks_heatmaps(pet_data, build.networks, str(labels), output_format=fmt, results_dir=out)
+            plot_networks_2d(pet_data, build.networks, str(labels), output_format=fmt, results_dir=out)
         if setup.plot_3d:
             plot_networks_3d(pet_data, build.networks, str(labels), str(atlas), str(coords),
                              brain_type=setup.brain_type, output_format=OutputFormat.PNG, results_dir=out)
+    import logging
+
+    logging.getLogger(__name__).info(
+        f"Network figures written to {out} ({', '.join(str(f) for f in dict.fromkeys(formats))}"
+        + (", 3D brain as png)" if setup.plot_3d else ")")
+    )
 
 
 def _print_comparisons(result, config: MeasuresConfig) -> None:

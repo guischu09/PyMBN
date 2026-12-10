@@ -163,6 +163,6 @@ class MeasuresConfig:
     correction_type: CorrectionType = CorrectionType.FDR_BH
     ci_level: float = 0.95
     output_dir: str = "results/graph_measures"
-    figure_formats: Sequence[str] = ("png", "pdf")
+    figure_formats: Sequence[str] = ("png", "pdf", "svg")
     seed: int = 13
     n_workers: int = 1

@@ -22,6 +22,10 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+# Keep text editable in vector output (Illustrator, Inkscape) instead of converting it to outlines.
+mpl.rcParams["svg.fonttype"] = "none"
+mpl.rcParams["pdf.fonttype"] = 42
+
 
 def get_output_dir(clobber: bool = False) -> str:
     output_dir = os.path.join(os.getcwd(), "outputs")
@@ -269,7 +273,7 @@ def plot_networks_heatmaps(
         network = networks[:, :, g]
         output_path = os.path.join(results_dir, f"{group}_heatmap.{output_format}")
         plot_heatmap(network=network, labels=labels_path, output_path=output_path, v_min=min_value, cmap=color_map)
-        logger.info(f"Heatmap image saved to {output_path}")
+        logger.debug(f"Heatmap image saved to {output_path}")
 
 
 def plot_heatmap(
@@ -498,7 +502,7 @@ def plot_3d(
     else:
         with _silence_native_output():
             _render_offscreen(brain_mesh, edges_mesh, nodes_mesh, center, eye, output_path)
-        logger.info(f"3D brain image saved to {output_path}")
+        logger.debug(f"3D brain image saved to {output_path}")
 
 
 CAMERA_FOV_DEG = 30.0

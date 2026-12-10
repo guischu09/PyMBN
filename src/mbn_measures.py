@@ -21,6 +21,9 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components, shortest_path
 
 from .base_classes import EdgeSign, MeasuresConfig
+from . import native
+from .community import louvain
+from .null_models import null_pair
 
 GLOBAL = "global"
 NODAL = "nodal"
@@ -160,6 +163,61 @@ def proportional_threshold(network: np.ndarray, density: float, edge_sign: str) 
     return B + B.T
 
 
+def clustering_coef_bin(B: np.ndarray) -> np.ndarray:
+    """Binary clustering coefficient of every node (as bct.clustering_coef_bu, vectorized): triangles through the
+    node over the k(k-1)/2 pairs of its neighbours; 0 for nodes with fewer than two neighbours."""
+    k = B.sum(axis=0)
+    triangles2 = np.einsum("ij,ij->i", B @ B, B)  # twice the triangles through each node
+    with np.errstate(divide="ignore", invalid="ignore"):
+        c = triangles2 / (k * (k - 1))
+    return np.where(k >= 2, c, 0.0)
+
+
+def betweenness_wei(L: np.ndarray) -> np.ndarray:
+    """Unnormalized weighted betweenness from connection lengths: bct.betweenness_wei, in C."""
+    L = np.ascontiguousarray(L, dtype=float)
+    bc = np.zeros(L.shape[0])
+    if native.library().betweenness_wei(L.shape[0], L, bc) != 0:
+        raise MemoryError("betweenness_wei: could not allocate memory")
+    return bc
+
+
+def local_efficiency_bin_nodes(B: np.ndarray) -> np.ndarray:
+    """Binary local efficiency of every node: bct.efficiency_bin(local=True), in C."""
+    A = np.ascontiguousarray(B != 0, dtype=np.uint8)
+    E = np.zeros(A.shape[0])
+    if native.library().local_efficiency_bin(A.shape[0], A, E) != 0:
+        raise MemoryError("local_efficiency_bin: could not allocate memory")
+    return E
+
+
+def _cuberoot(x: np.ndarray) -> np.ndarray:
+    return np.sign(x) * np.abs(x) ** (1 / 3)  # as bct's cuberoot, so results agree to rounding
+
+
+def local_efficiency_wei_nodes(W: np.ndarray) -> np.ndarray:
+    """Weighted local efficiency of every node (Wang et al. 2017), as bct.efficiency_wei(local=True) for undirected
+    networks, using compiled shortest paths:
+
+    E_u = sum_{j != h in N(u)} (w_uj w_uh)^(1/3) / d_jh / (k_u (k_u - 1)),
+
+    with d_jh the shortest path between neighbours j and h within N(u), with lengths w^(-1/3).
+    """
+    n = W.shape[0]
+    cw = _cuberoot(W)
+    lengths = np.zeros_like(W)
+    lengths[W > 0] = _cuberoot(1.0 / W[W > 0])
+    E = np.zeros(n)
+    for u in range(n):
+        nb = np.flatnonzero(W[u])
+        k = nb.size
+        if k < 2:
+            continue
+        D = shortest_path(csr_matrix(lengths[np.ix_(nb, nb)]), directed=False, method="D")
+        E[u] = (cw[u, nb] @ _inverse_distances(D) @ cw[u, nb]) / (k * (k - 1))
+    return E
+
+
 def _char_path(D: np.ndarray) -> float:
     off = ~np.eye(D.shape[0], dtype=bool) & np.isfinite(D)
     return float(np.mean(D[off])) if off.any() else np.nan
@@ -215,7 +273,7 @@ class Graph:
 
     @cached_property
     def clustering_bin(self) -> np.ndarray:
-        return np.nan_to_num(bct.clustering_coef_bu(self.B))
+        return clustering_coef_bin(self.B)
 
     @cached_property
     def clustering_wei(self) -> np.ndarray:
@@ -223,9 +281,7 @@ class Graph:
 
     @cached_property
     def local_efficiency_wei(self) -> np.ndarray:
-        if self.n_edges == 0:
-            return np.zeros(self.n)
-        return np.nan_to_num(np.ravel(bct.efficiency_wei(self.W, local=True)))
+        return local_efficiency_wei_nodes(self.W)
 
     @cached_property
     def nodal_efficiency_wei(self) -> np.ndarray:
@@ -236,7 +292,7 @@ class Graph:
         """Weighted betweenness normalized to [0, 1] by (n-1)(n-2)."""
         if self.n_edges == 0:
             return np.zeros(self.n)
-        return bct.betweenness_wei(self.lengths) / ((self.n - 1) * (self.n - 2))
+        return betweenness_wei(self.lengths) / ((self.n - 1) * (self.n - 2))
 
     @cached_property
     def modules(self):
@@ -246,7 +302,7 @@ class Graph:
         rng = np.random.default_rng(self.seed)
         best_ci, best_q = None, -np.inf
         for _ in range(max(1, self.config.n_louvain)):
-            ci, q = bct.community_louvain(self.W, seed=int(rng.integers(2**31 - 1)))
+            ci, q = louvain(self.W, seed=int(rng.integers(2**62)))
             if q > best_q:
                 best_ci, best_q = ci, q
         return np.asarray(best_ci), float(best_q)
@@ -260,18 +316,17 @@ class Graph:
         rng = np.random.default_rng(self.seed + 1)
         c_rand, l_rand, c_latt = [], [], []
         for _ in range(self.config.n_null_networks):
-            R, _ = bct.randmio_und(self.B, self.config.n_rewire, seed=int(rng.integers(2**31 - 1)))
-            c_rand.append(np.mean(np.nan_to_num(bct.clustering_coef_bu(R))))
+            R, lattice = null_pair(self.B, self.config.n_rewire, int(rng.integers(2**62)))
+            c_rand.append(np.mean(clustering_coef_bin(R)))
             l_rand.append(_char_path(shortest_path(csr_matrix(R), directed=False, unweighted=True)))
-            lattice = bct.latmio_und(self.B, self.config.n_rewire, seed=int(rng.integers(2**31 - 1)))[0]
-            c_latt.append(np.mean(np.nan_to_num(bct.clustering_coef_bu(lattice))))
+            c_latt.append(np.mean(clustering_coef_bin(lattice)))
         return {"C_rand": np.nanmean(c_rand), "L_rand": np.nanmean(l_rand), "C_latt": np.nanmean(c_latt)}
 
 
 def _can_rewire(B: np.ndarray) -> bool:
     """Whether two edges with four distinct end points exist, which edge swapping needs.
 
-    Without them (a star or a triangle) bct's rewiring functions loop forever, and no null network exists anyway.
+    Without them (a star or a triangle) no swap is possible, so no null network exists.
     A graph with more edges than nodes always has such a pair.
     """
     i, j = np.nonzero(np.triu(B, 1))
@@ -404,9 +459,7 @@ def local_efficiency_bin(g: Graph) -> float:
     A measure of segregation and fault tolerance: it tells how well the neighbours of a region stay
     connected if that region fails. High local efficiency indicates densely interconnected local clusters.
     """
-    if g.n_edges == 0:
-        return 0.0
-    return float(np.mean(np.nan_to_num(np.ravel(bct.efficiency_bin(g.B, local=True)))))
+    return float(np.mean(local_efficiency_bin_nodes(g.B)))
 
 
 @measure("local_efficiency_wei", GLOBAL, WEIGHTED, "Local efficiency (wei)",

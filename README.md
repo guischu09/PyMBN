@@ -31,8 +31,11 @@ pip install -r requirements.txt
 
 2. **Install System Dependencies** (Ubuntu/Debian)
 ```bash
-sudo apt-get install python3-tk libgl1 libegl1 libgomp1
+sudo apt-get install python3-tk libgl1 libegl1 libgomp1 build-essential
 ```
+A C compiler is required: the graph analysis compiles its C kernels (`src/native/kernels.c`) the first time it
+runs and caches them in `~/.cache/pymbn`. Inside a conda environment, `micromamba install -c conda-forge c-compiler`
+works too.
 
 ## 💻 Usage
 
@@ -66,14 +69,14 @@ python main.py docs                     # regenerate docs/graph_measures.md afte
 
 | File | Content |
 |---|---|
-| `<group>_heatmap.png`, `<group>_circle_plot.png`, `<group>_brain.png` | Network figures |
+| `<group>_heatmap.*`, `<group>_circle_plot.*` (png, pdf, svg), `<group>_brain.png` | Network figures |
 | `graph_measures/global_measures.csv` | Each global measure per group, with its confidence interval |
 | `graph_measures/nodal_measures.csv` | Each nodal measure per group and region, with its confidence interval |
 | `graph_measures/density_curves.csv` | Measures across network densities (proportional thresholding) |
 | `graph_measures/group_comparisons_global.csv` | Group differences: z, permutation p, FDR q |
 | `graph_measures/group_comparisons_nodal.csv` | The same for every region |
 | `graph_measures/measure_samples.csv`, `permutation_null.csv` | Sampling and permutation distributions |
-| `graph_measures/figures/*.{png,pdf}` | Figures of all the above |
+| `graph_measures/figures/*.{png,pdf,svg}` | Figures of all the above (choose formats with `--format`) |
 
 How the measures are computed and compared is described in [docs/graph_measures.md](docs/graph_measures.md).
 
