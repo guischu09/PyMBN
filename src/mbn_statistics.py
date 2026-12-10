@@ -3,7 +3,7 @@ from typing import Optional, Tuple
 import numpy as np
 from scipy import special
 
-from .base_classes import CorrectionType, Setup, WeightType
+from .ms_config import CorrectionType, MSConfig, WeightType
 
 
 def multiple_comparison_correction(weights, pvalue, setup) -> Tuple[np.ndarray, np.ndarray]:
@@ -61,7 +61,7 @@ def adjust_pvalues(pvalues: np.ndarray, method: str) -> np.ndarray:
 
 
 def threshold_correction(
-    weights_corrected: np.ndarray, pvalue_corrected: np.ndarray, setup: Setup
+    weights_corrected: np.ndarray, pvalue_corrected: np.ndarray, setup: MSConfig
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Remove edges whose absolute weight is below setup.threshold. Works on (n, n) or (..., n, n)."""
     weights_corrected = np.array(weights_corrected, dtype=float, copy=True)
@@ -76,7 +76,7 @@ def threshold_correction(
 
 
 def compute_network_weights(
-    data: np.ndarray, setup: Setup, exact_below: Optional[float] = None
+    data: np.ndarray, setup: MSConfig, exact_below: Optional[float] = None
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Edge weights and their p-values. See pearson_correlation for ``exact_below``."""
     if setup.weights == WeightType.PEARSON:

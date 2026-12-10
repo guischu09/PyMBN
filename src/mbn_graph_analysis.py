@@ -13,10 +13,10 @@ import numpy as np
 import pandas as pd
 from joblib import delayed
 
-from .base_classes import MeasuresConfig, NetworkBuild, Setup
 from .console import parallel_map
-from .data_importer import PetData
-from .mbn_builder import build_group_network
+from .graph_measures_config import MeasuresConfig
+from .inputs import PetData
+from .mbn_builder import NetworkBuild, build_group_network
 from .mbn_measures import (
     MEASURES,
     NetworkMeasures,
@@ -26,6 +26,7 @@ from .mbn_measures import (
     nodal_measures,
 )
 from .mbn_statistics import adjust_pvalues
+from .ms_config import MSConfig
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +50,7 @@ def run_graph_analysis(
     data: PetData,
     build: NetworkBuild,
     regions: Sequence[str],
-    setup: Setup,
+    setup: MSConfig,
     config: Optional[MeasuresConfig] = None,
     make_figures: bool = True,
 ) -> GraphAnalysisResult:

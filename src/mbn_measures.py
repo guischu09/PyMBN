@@ -20,7 +20,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components, shortest_path
 
-from .base_classes import EdgeSign, MeasuresConfig
+from .graph_measures_config import EdgeSign, MeasuresConfig
 from . import native
 from .community import louvain
 from .null_models import null_pair

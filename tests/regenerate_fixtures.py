@@ -12,10 +12,10 @@ import numpy as np
 import pandas as pd
 
 from src.conventional_method import compute_conventional
-from src.data_importer import process_data
+from src.inputs import load_data
 from src.mbn_statistics import multiple_comparison_correction
 from src.ms_scheme import sample_data
-from src.ui_parser import ManualSetup
+from tests.helpers import legacy_setup
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "tests", "data")
@@ -37,12 +37,11 @@ def regenerate_fdr_fixture():
 def regenerate_conventional_fixtures():
     class S:
         correction_type = "fdr_bh"
-        data_balance = "imbalanced"
         weights = "pearson_correlation"
         threshold = 0.3
         alpha = 0.05
 
-    data = process_data(INPUT, S)
+    data = load_data(INPUT).groups
     for alpha, suffix in [(0.05, ""), (0.01, "_alpha0.01")]:
         S.alpha = alpha
         weights_corrected, _ = compute_conventional(data, S)
@@ -52,7 +51,7 @@ def regenerate_conventional_fixtures():
 
 
 def regenerate_sample_data_fixture():
-    setup = ManualSetup().get_parameters()
+    setup = legacy_setup()
     np.random.seed(setup.seed)
     with open(os.path.join(DATA, "pet_data_demo.pickle"), "rb") as f:
         data = pickle.load(f)

@@ -46,23 +46,41 @@ micromamba activate pymbn
 
 2. **Run Analysis**
 ```bash
-python main.py run                      # the example data in input/, default parameters
-python main.py run --help               # all options
-python main.py run --data my_data.csv --labels my_labels.csv --coords my_coords.csv --atlas my_atlas.mnc \
-    --method ms_scheme --n-samples 1000 --n-permutations 5000 --workers -1
+python main.py run --demo                 # the bundled mouse example (data, coordinates, atlas)
+python main.py run --data my_study.csv    # your data, with the paper's settings
+python main.py run --data my_study.csv --coords my_coords.csv --atlas my_atlas.mnc --brain-type human
+python main.py run --data my_study.csv --set-config    # review and change the settings first
+python main.py run --data my_study.csv --config my_settings.json
+python main.py run --help                 # all options
 ```
 
-The data CSV has one row per subject: the group in the first column, then one column per region.
+**Inputs**
+
+| Option | File | Needed for |
+|---|---|---|
+| `--data` (required) | CSV, one row per subject: the group in the first column, then one column per region (e.g. SUVR). The header holds the region names. | everything |
+| `--coords` | CSV with region, x, y, z (header optional). Its regions must be exactly those of the data file; any mismatch is reported region by region. | 3D brain figures |
+| `--atlas` | Atlas image (e.g. MINC) the coordinates refer to | 3D brain figures |
+
+The region names come from the data file's header; there is no separate labels file. The 3D brain figures are drawn
+only when both `--coords` and `--atlas` are given; the summary at the start of a run lists what will be produced.
+
+**Settings.** By default the networks are built with the settings of the paper: MS scheme with 9,300 bootstrap
+samples per group, mean representative network, FDR (Benjamini-Hochberg) at α = 0.0001 and probability-map threshold
+θ = 1 − α. `--set-config` opens an editor of all the method's settings (network construction and graph-measure
+statistics), which can save them to a JSON file for `--config`. `python main.py config` prints the defaults, and
+every run writes the settings it used to `config.json` in its output folder.
 
 The example data in `input/dummy_mice_data.csv` is simulated: 40 subjects per group drawn from multivariate normal
 distributions with two different correlation structures (`python scripts/simulate_example_data.py` regenerates it).
 
 `run` builds the networks, draws them and runs the graph analysis. The graph analysis is the slow part, because
-every permutation rebuilds both groups' networks: use `--workers -1` to use all cores, `--no-measures` to skip it,
-or fewer `--n-permutations` for a quick look.
+every permutation rebuilds both groups' networks with the full method: `--no-measures` skips it, and
+`--set-config` can lower the number of samples or permutations for a quick look.
 
 Other commands:
 ```bash
+python main.py config                   # the method's default settings (or: config my_settings.json)
 python main.py measures                 # list the graph measures
 python main.py measures modularity      # documentation of one measure
 python main.py docs                     # regenerate docs/graph_measures.md after changing a measure
@@ -72,7 +90,9 @@ python main.py docs                     # regenerate docs/graph_measures.md afte
 
 | File | Content |
 |---|---|
-| `<group>_heatmap.*`, `<group>_circle_plot.*` (png, pdf, svg), `<group>_brain.png` | Network figures |
+| `config.json` | The settings of the run (reusable with `--config`) |
+| `networks/<group>_network.csv` | Each group's network (region × region weights) |
+| `networks/<group>_heatmap.*`, `<group>_circle_plot.*` (png, pdf, svg), `<group>_brain.png` | Network figures |
 | `graph_measures/global_measures.csv` | Each global measure per group, with its confidence interval |
 | `graph_measures/nodal_measures.csv` | Each nodal measure per group and region, with its confidence interval |
 | `graph_measures/density_curves.csv` | Measures across network densities (proportional thresholding) |

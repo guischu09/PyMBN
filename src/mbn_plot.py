@@ -1,24 +1,25 @@
+"""Figures of the group networks: heatmaps, circle plots and 3D brains."""
+
 import contextlib
 import ctypes
 import itertools
+import logging
 import os
-import shutil
 import sys
-from typing import Union
+from typing import Sequence
 
 import matplotlib as mpl
 import matplotlib.cm as cm
 import matplotlib.pyplot as plt
 import nibabel as nib
 import numpy as np
-import pandas as pd
 import open3d as o3d
+import pandas as pd
 from skimage import measure
 
-from .base_classes import BrainType, Setup
 from .circle_plot import plot_connectivity_circle
-from .data_importer import PetData
-import logging
+from .figure_config import BrainType
+from .inputs import PetData
 
 logger = logging.getLogger(__name__)
 
@@ -26,184 +27,43 @@ logger = logging.getLogger(__name__)
 mpl.rcParams["svg.fonttype"] = "none"
 mpl.rcParams["pdf.fonttype"] = 42
 
-
-def get_output_dir(clobber: bool = False) -> str:
-    output_dir = os.path.join(os.getcwd(), "outputs")
-    if clobber and os.path.exists(output_dir):
-        shutil.rmtree(output_dir)
-    os.makedirs(output_dir, exist_ok=True)
-    return output_dir
-
-
-def get_results_dir(clobber: bool = False) -> str:
-    results_dir = os.path.join(os.getcwd(), "results")
-    if clobber and os.path.exists(results_dir):
-        shutil.rmtree(results_dir)
-    os.makedirs(results_dir, exist_ok=True)
-    return results_dir
-
-
-RESULTS_DIR = get_results_dir(clobber=False)
-OUTPUT_DIR = get_output_dir(clobber=False)
 NODE_SIZE_CTE = 1
 
 
-class NetworkPlotter:
-    def __init__(
-        self,
-        networks: np.ndarray,
-        data: PetData,
-        labels_path: str,
-        atlas_path: str,
-        coords_path: str,
-        setup: Setup,
-        clobber: bool = True,
-    ) -> None:
-        self.setup = setup
-        self.networks = networks
-        self.labels_path = labels_path
-        self.atlas_path = atlas_path
-        self.coords_path = coords_path
-        self._set_output_dir(clobber)
-        self._set_results_dir(clobber)
-        self._set_group_names(data)
-
-    def _set_group_names(self, data):
-        group_names = []
-        for d in data:
-            group_names.append(d[1])
-        self.group_names = group_names
-
-    def _set_output_dir(self, clobber):
-        output_dir = os.path.join(os.getcwd(), "outputs")
-        if clobber and os.path.exists(output_dir):
-            shutil.rmtree(output_dir)
-        os.makedirs(output_dir)
-        self.out_dir = output_dir
-
-    def _set_results_dir(self, clobber):
-        results_dir = os.path.join(os.getcwd(), "results")
-        if clobber and os.path.exists(results_dir):
-            shutil.rmtree(results_dir)
-        os.makedirs(results_dir)
-        self.results_dir = results_dir
-
-    def plot_networks_heatmaps(self, cmap: str = "turbo") -> None:
-        self._set_vmin()
-
-        for g, group in enumerate(self.group_names):
-            network = self.networks[:, :, g]
-            output_path = os.path.join(self.results_dir, f"{group}_heatmap.{self.setup.output_format}")
-            logger.info(f"Plotting heatmap for group {group}")
-            plot_heatmap(network=network, labels=self.labels_path, output_path=output_path, v_min=self.v_min)
-            logger.info(f"Heatmap saved to {output_path}")
-
-    def plot_networks_2d(
-        self, facecolor: str = "white", textcolor: str = "black", cmap: str = "turbo", interactive: bool = False
-    ) -> None:
-
-        for g, group in enumerate(self.group_names):
-            network = self.networks[:, :, g]
-            network = network - np.eye(network.shape[0])
-            output_path = os.path.join(self.results_dir, f"{group}_circle_plot.{self.setup.output_format}")
-            labels = list(pd.read_csv(self.labels_path, header=None)[0])
-            fig, _ = plot_connectivity_circle(
-                con=network,
-                node_names=labels,
-                colormap=cmap,
-                vmin=self.v_min,
-                vmax=1,
-                colorbar=True,
-                facecolor=facecolor,
-                textcolor=textcolor,
-                show=interactive,
-            )
-            fig.savefig(output_path, facecolor=facecolor)
-            plt.close()
-
-    def plot_networks_brain3d(self, cmap: str = "turbo", interactive: bool = False):
-
-        for g, group in enumerate(self.group_names):
-            network = self.networks[:, :, g]
-            output_path = os.path.join(self.results_dir, f"{group}_brain.{self.setup.output_format}")
-
-            plot_3d(
-                atlas=self.atlas_path,
-                labels=self.labels_path,
-                coordinates=self.coords_path,
-                network=network,
-                brain_type=self.setup.brain_type,
-                output_path=output_path,
-                v_min=self.v_min,
-                cmap=cmap,
-                interactive=interactive,
-            )
-        if interactive:
-            sys.exit(0)
-
-    def _set_vmin(self):
-        unique_set = set(self.networks.ravel())
-        unique_set.remove(0)
-        self.v_min = min(unique_set)
-
-
 def get_vmin(networks: np.ndarray) -> float:
-    unique_set = set(networks.ravel())
-    unique_set.remove(0)
-    return min(unique_set)
+    """Smallest non-zero weight, the lower end of the color scale (0 when every network is empty)."""
+    nonzero = networks[networks != 0]
+    return float(nonzero.min()) if nonzero.size else 0.0
 
 
-def get_coords_dict(coords_path: str) -> dict:
-    coords = pd.read_csv(coords_path, header=None)
-    # Creates a dict where the keys are rois and values are x, y and z coordinates
-    coordinates = {}
-    for k in range(coords.shape[0]):
-        coordinates[coords.iloc[k, 0]] = np.array([coords.iloc[k, 1], coords.iloc[k, 2], coords.iloc[k, 3]])
-    return coordinates
-
-
-def get_group_names(data: PetData) -> list[str]:
-    group_names = []
-    for d in data:
-        group_names.append(d[1])
-    return group_names
+def _group_names(data: PetData) -> list:
+    return [name for _, name in data]
 
 
 def plot_networks_3d(
     data: PetData,
     networks: np.ndarray,
-    labels_path: str,
+    regions: Sequence[str],
     atlas_path: str,
-    coords_path: str,
+    coords: np.ndarray,
     brain_type: str,
-    output_format: str = "png",
+    results_dir: str,
     interactive: bool = False,
     min_value: float = None,
     color_map: str = "turbo",
-    results_dir: str = RESULTS_DIR,
 ) -> None:
-
-    output_format = output_format.lstrip(".").lower()
-
+    """One PNG per group; ``coords`` is the (n_regions, 3) array in the order of ``regions``."""
     if min_value is None:
         min_value = get_vmin(networks)
 
-    if output_format != "png":
-        logger.warning("3D plots are only available in png format.")
-
-    group_names = get_group_names(data)
-
-    for g, group in enumerate(group_names):
-        network = networks[:, :, g]
-        output_path = os.path.join(results_dir, f"{group}_brain.{output_format}")
-
+    for g, group in enumerate(_group_names(data)):
         plot_3d(
             atlas=atlas_path,
-            labels=labels_path,
-            coordinates=coords_path,
-            network=network,
+            regions=regions,
+            coords=coords,
+            network=networks[:, :, g],
             brain_type=brain_type,
-            output_path=output_path,
+            output_path=os.path.join(results_dir, f"{group}_brain.png"),
             v_min=min_value,
             cmap=color_map,
             interactive=interactive,
@@ -215,31 +75,25 @@ def plot_networks_3d(
 def plot_networks_2d(
     data: PetData,
     networks: np.ndarray,
-    labels_path: str,
+    regions: Sequence[str],
+    results_dir: str,
     output_format: str = "png",  # png, pdf, svg
     interactive: bool = False,
     min_value: float = None,
     color_map: str = "turbo",
-    results_dir: str = RESULTS_DIR,
     facecolor: str = "white",
     textcolor: str = "black",
 ) -> None:
-
     output_format = output_format.lstrip(".").lower()
-
     if min_value is None:
         min_value = get_vmin(networks)
 
-    group_names = get_group_names(data)
-
-    for g, group in enumerate(group_names):
-        network = networks[:, :, g]
-        network = network - np.eye(network.shape[0])
+    for g, group in enumerate(_group_names(data)):
+        network = networks[:, :, g] - np.eye(networks.shape[0])
         output_path = os.path.join(results_dir, f"{group}_circle_plot.{output_format}")
-        labels = list(pd.read_csv(labels_path, header=None)[0])
         fig, _ = plot_connectivity_circle(
             con=network,
-            node_names=labels,
+            node_names=list(regions),
             colormap=color_map,
             vmin=min_value,
             vmax=1,
@@ -255,137 +109,66 @@ def plot_networks_2d(
 def plot_networks_heatmaps(
     data: PetData,
     networks: np.ndarray,
-    labels_path: str,
+    regions: Sequence[str],
+    results_dir: str,
     output_format: str = "png",  # png, pdf, svg
     color_map: str = "turbo",
     min_value: float = None,
-    results_dir: str = RESULTS_DIR,
 ) -> None:
-
     output_format = output_format.lstrip(".").lower()
-
     if min_value is None:
         min_value = get_vmin(networks)
 
-    group_names = get_group_names(data)
-
-    for g, group in enumerate(group_names):
-        network = networks[:, :, g]
+    for g, group in enumerate(_group_names(data)):
         output_path = os.path.join(results_dir, f"{group}_heatmap.{output_format}")
-        plot_heatmap(network=network, labels=labels_path, output_path=output_path, v_min=min_value, cmap=color_map)
+        plot_heatmap(network=networks[:, :, g], regions=regions, output_path=output_path, v_min=min_value,
+                     cmap=color_map)
         logger.debug(f"Heatmap image saved to {output_path}")
 
 
 def plot_heatmap(
-    network: Union[np.ndarray, str],
-    labels: Union[list, str],
+    network: np.ndarray,
+    regions: Sequence[str],
     output_path: str,
     v_min: float = 0,
     cmap: str = "turbo",
 ) -> None:
-    if type(labels) == str:
-        labels = list(pd.read_csv(labels, header=None)[0])
-    elif type(labels) != list:
-        raise ValueError("Non supported type. Supported types are List[str] and str.")
-
-    if type(network) == str:
-        network = pd.read_csv(network).values
-    elif type(network) != np.ndarray:
-        raise ValueError("Non supported type. Supported types are np.ndarray and str.")
-
     # Zero entries (non-significant edges) are left blank.
     data = np.ma.masked_equal(np.asarray(network, dtype=float), 0)
 
-    fig, ax = plt.subplots(1, 1, figsize=(12, 10))
+    n = len(regions)
+    fig, ax = plt.subplots(1, 1, figsize=(12, max(10, 0.16 * n)))
     mesh = ax.pcolormesh(data, cmap=cmap, vmin=v_min, vmax=1, edgecolors="k", linewidth=0.05)
     fig.colorbar(mesh, ax=ax)
 
     # Row 0 at the top, ROI labels only on the y axis.
     ax.invert_yaxis()
-    ax.set_yticks(np.arange(len(labels)) + 0.5, labels, rotation=0)
+    ax.set_yticks(np.arange(n) + 0.5, list(regions), rotation=0, fontsize=10 if n <= 40 else 6)
     ax.set_xticks([])
     for spine in ax.spines.values():
         spine.set_visible(False)
 
-    # Saves figure
-    fig.savefig(output_path)
-
-    plt.close()
-
-
-def plot_2d(
-    network_path: str,
-    labels_path: str,
-    output_path: str = None,
-    facecolor: str = "white",
-    textcolor: str = "black",
-    cmap: str = "turbo",
-    interactive: bool = None,
-) -> None:
-    if interactive is None:
-        interactive = False
-
-    network = pd.read_csv(network_path).iloc[:, 1::].values
-    network = network - np.eye(network.shape[0])
-
-    unique_set = set(network.ravel())
-    unique_set.remove(0)
-    v_min = min(unique_set)
-
-    labels = list(pd.read_csv(labels_path, header=None)[0])
-
-    if output_path is None:
-        output_path = network_path.replace(".csv", "_circle.png")
-    # norm = mpl.colors.Normalize(vmin=v_min, vmax=1)
-    # m = cm.ScalarMappable(norm=norm, cmap=cmap)
-
-    fig, _ = plot_connectivity_circle(
-        con=network,
-        node_names=labels,
-        colormap=cmap,
-        vmin=v_min,
-        vmax=1,
-        colorbar=True,
-        facecolor=facecolor,
-        textcolor=textcolor,
-        show=interactive,
-    )
-    fig.savefig(output_path, facecolor=facecolor)
+    fig.savefig(output_path, bbox_inches="tight")
     plt.close()
 
 
 def plot_3d(
-    atlas: Union[nib.minc1.Minc1Image, str],
-    labels: Union[list, str],
-    coordinates: Union[dict, str],
-    network: Union[np.ndarray, str],
+    atlas: str,
+    regions: Sequence[str],
+    coords: np.ndarray,
+    network: np.ndarray,
     brain_type: str,
     output_path: str = "brain.png",
     v_min: float = 0,
     cmap: str = "turbo",
     interactive: bool = False,
 ) -> None:
-    if type(atlas) == str:
-        atlas = nib.load(atlas)
-    elif type(atlas) != nib.minc1.Minc1Image:
-        raise ValueError("Non supported type. Supported types are nib.minc1.Minc1Image and str.")
-
-    if type(labels) == str:
-        labels = list(pd.read_csv(labels, header=None)[0])
-    elif type(labels) != list:
-        raise ValueError("Non supported type. Supported types are List[str] and str.")
-
-    if type(coordinates) == str:
-        coordinates = get_coords_dict(coordinates)
-    elif type(coordinates) != dict:
-        raise ValueError("Non supported type. Supported types are Dict and str.")
-
-    if type(network) == np.ndarray:
-        network = pd.DataFrame(network, columns=labels, index=labels)
-    elif type(network) == str:
-        network = pd.read_csv(network).values
-    else:
-        raise ValueError("Non supported type. Supported types are np.ndarray and str.")
+    """3D brain: the atlas surface, one sphere per region (sized by degree) and one tube per edge."""
+    atlas = nib.load(atlas)
+    labels = list(regions)
+    # Copy: the coordinates are shifted into the atlas space below.
+    coordinates = {r: np.array(c, dtype=float) for r, c in zip(labels, np.asarray(coords, dtype=float))}
+    network = pd.DataFrame(network, columns=labels, index=labels)
 
     norm = mpl.colors.Normalize(vmin=v_min, vmax=1)
     m = cm.ScalarMappable(norm=norm, cmap=cmap)

@@ -6,7 +6,7 @@ from scipy import stats
 
 from src import native, null_models
 from tests import reference_kernels
-from src.base_classes import CorrectionType
+from src.ms_config import CorrectionType
 from src.mbn_statistics import (
     adjust_pvalues,
     multiple_comparison_correction,
@@ -75,7 +75,7 @@ def test_networks_without_exact_pvalues_are_identical(correction, alpha, couplin
 
 
 def test_sample_data_without_exact_pvalues_gives_the_same_networks():
-    from src.base_classes import Representative, SamplingType
+    from src.ms_config import Representative, SamplingType
     from src.ms_scheme import sample_data
 
     class Setup:

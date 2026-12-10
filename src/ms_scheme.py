@@ -1,11 +1,12 @@
+from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 from joblib import Parallel, delayed
 
-from .base_classes import MSComputations, SamplingType, Setup
+from .ms_config import MSConfig, SamplingType
 from .console import track
-from .data_importer import PetData
+from .inputs import PetData
 from .mbn_statistics import (
     compute_network_weights,
     multiple_comparison_correction,
@@ -13,7 +14,17 @@ from .mbn_statistics import (
 )
 
 
-def compute_ms(data: PetData, setup: Setup) -> MSComputations:
+@dataclass
+class MSComputations:
+    """The sampled networks of every group: (n_vois**2, n_samples, n_groups) arrays."""
+
+    weights_corrected: np.ndarray
+    pval_corrected: np.ndarray
+    weights_noncorrected: np.ndarray
+    pval_noncorrected: np.ndarray
+
+
+def compute_ms(data: PetData, setup: MSConfig) -> MSComputations:
     (
         weights_corrected,
         pval_corrected,
@@ -36,7 +47,7 @@ def compute_ms(data: PetData, setup: Setup) -> MSComputations:
 
 
 def multiple_sampling_scheme(
-    data: PetData, setup: Setup
+    data: PetData, setup: MSConfig
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     n_classes = len(data)
     n_workers = int(getattr(setup, "n_workers", 1))
@@ -61,7 +72,7 @@ def multiple_sampling_scheme(
 
 
 def sample_data(
-    data_group: tuple, setup: Setup, seed: Optional[int] = None, progress: bool = True, exact_pvalues: bool = True
+    data_group: tuple, setup: MSConfig, seed: Optional[int] = None, progress: bool = True, exact_pvalues: bool = True
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Generate setup.n_samples networks for one group (Algorithm 1, lines 2-6, plus the Pmap of Eq. 3).
 
@@ -125,6 +136,48 @@ def sample_data(
     )
 
 
+def ms_group_network(
+    x: np.ndarray, setup: MSConfig, seed: Optional[int] = None, progress: bool = False
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """One group's MS network, keeping only what the method needs (memory ~ n_regions**2 / 2 x n_samples floats).
+
+    The same networks as compute_ms followed by the representative criterion, but each sample keeps only the upper
+    triangle of its raw correlation matrix (for the representative criterion) and its edges (for the probability
+    map). The representative sample is then rebuilt from its subjects. Returns the corrected network, the raw
+    correlation matrix of the representative sample and the probability map.
+    """
+    from .representative import representative_index
+
+    if seed is not None:
+        np.random.seed(seed)
+    n_rows, n = x.shape
+    iu = np.triu_indices(n, 1)
+
+    rows = [gen_rows(setup, n_rows) for _ in range(setup.n_samples)]  # same random sequence as sample_data
+    raw_upper = np.empty((len(iu[0]), setup.n_samples))
+    prob_mat = np.zeros((n, n))
+    for idx in track(_batches(rows, BATCH_SIZE), f"{setup.n_samples} {setup.random_type} networks",
+                     disable=not progress):
+        weights, corrected = _sample_networks(x[np.stack([rows[k] for k in idx])], setup)
+        prob_mat += (corrected != 0).sum(axis=0)
+        raw_upper[:, idx] = weights[:, iu[0], iu[1]].T
+    prob_mat /= setup.n_samples
+
+    k = representative_index(raw_upper, setup.criteria_representation, n, upper=True)
+    weights, corrected = _sample_networks(x[rows[k]][None], setup)
+    network = np.where(prob_mat > setup.theta, corrected[0], 0.0)  # Eq. 5
+    return network, weights[0], prob_mat
+
+
+def _sample_networks(stack: np.ndarray, setup: MSConfig) -> Tuple[np.ndarray, np.ndarray]:
+    """Raw and corrected (correction + |r| threshold) networks of a (samples, subjects, regions) stack."""
+    # Only the networks are needed, so p-values that cannot be significant are skipped.
+    weights, pvalue = compute_network_weights(stack, setup, setup.alpha)
+    corrected, qvalue = multiple_comparison_correction(weights, pvalue, setup)
+    corrected, _ = threshold_correction(corrected, qvalue, setup)
+    return weights, corrected
+
+
 BATCH_SIZE = 128  # samples per stack; bounds memory to about BATCH_SIZE * subjects * regions floats
 
 
@@ -136,7 +189,7 @@ def _batches(rows: List[np.ndarray], size: int) -> List[List[int]]:
     return [ks[i : i + size] for ks in by_length.values() for i in range(0, len(ks), size)]
 
 
-def gen_rows(setup: Setup, n_rows: int) -> np.ndarray:
+def gen_rows(setup: MSConfig, n_rows: int) -> np.ndarray:
     if setup.random_type == SamplingType.BOOTSTRAP:
         # Bootstrap Indices (i.e. random select repeated indices within some interval)
         new_rows = np.random.randint(n_rows, size=n_rows)

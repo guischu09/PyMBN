@@ -1,5 +1,5 @@
 from src.mbn_builder import compute_representative_mbn
-from src.base_classes import MSComputations
+from src.ms_scheme import MSComputations
 import numpy as np
 import pandas as pd
 import os
