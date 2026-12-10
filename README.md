@@ -54,6 +54,9 @@ python main.py run --data my_data.csv --labels my_labels.csv --coords my_coords.
 
 The data CSV has one row per subject: the group in the first column, then one column per region.
 
+The example data in `input/dummy_mice_data.csv` is simulated: 40 subjects per group drawn from multivariate normal
+distributions with two different correlation structures (`python scripts/simulate_example_data.py` regenerates it).
+
 `run` builds the networks, draws them and runs the graph analysis. The graph analysis is the slow part, because
 every permutation rebuilds both groups' networks: use `--workers -1` to use all cores, `--no-measures` to skip it,
 or fewer `--n-permutations` for a quick look.

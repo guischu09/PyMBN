@@ -19,7 +19,7 @@ from src.ui_parser import ManualSetup
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "tests", "data")
-INPUT = os.path.join(ROOT, "input", "dummy_mice_data.csv")
+INPUT = os.path.join(ROOT, "tests", "data", "dummy_mice_data.csv")
 
 
 def regenerate_fdr_fixture():

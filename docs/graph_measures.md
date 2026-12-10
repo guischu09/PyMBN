@@ -621,10 +621,12 @@ References:
 
 1. **Observed values.** Every measure is computed on each group's network (the MS-scheme representative network,
    or the conventional network).
-2. **Within-group uncertainty.** Each measure is also computed on `n_distribution_samples` networks per group: a
-   random subset of the MS sampled networks for the MS scheme, or networks rebuilt from bootstrap resamples of the
-   subjects for the conventional method. Their percentile interval (`ci_level`, default 95%) is reported as the
-   confidence interval, and their distribution is shown in the figures.
+2. **Within-group uncertainty.** Each measure is also computed on `n_distribution_samples` bootstrap replicates per
+   group: the group's subjects are resampled with replacement and its network is rebuilt with the full pipeline
+   (for the MS scheme: sampling, probability map and representative network). Their percentile interval
+   (`ci_level`, default 95%) is reported as the confidence interval, and their distribution is shown in the figures.
+   The MS sampled networks are not used for this: they all pass through the group's probability map, built from
+   those same samples, so they vary much less than networks built from different subjects would.
 3. **Group comparisons.** A group-level network gives one value per group, so the usual subject-level tests do
    not apply. Differences are tested with a permutation test (Nichols & Holmes 2002): for every pair of groups,
    the subjects are randomly reassigned to the two groups `n_permutations` times, both networks are rebuilt with

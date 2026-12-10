@@ -146,8 +146,8 @@ class MeasuresConfig:
     edge_sign: EdgeSign = EdgeSign.ABSOLUTE
     # Permutations of the group labels used to test group differences.
     n_permutations: int = 1000
-    # Networks per group used to estimate the within-group sampling distribution (confidence intervals).
-    # MS scheme: a random subset of the MS sampled networks. Conventional: subject bootstrap replicates.
+    # Bootstrap replicates per group for the confidence intervals: subjects resampled with replacement and the
+    # group network rebuilt with the full pipeline each time.
     n_distribution_samples: int = 100
     # Degree-preserving random (and lattice) networks used to normalize clustering and path length.
     n_null_networks: int = 20

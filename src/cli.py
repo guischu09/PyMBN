@@ -84,7 +84,7 @@ def run(
                                            rich_help_panel=MEASURES)] = True,
     n_permutations: Annotated[int, typer.Option(min=0, help="Permutations per group comparison.",
                                                 rich_help_panel=MEASURES)] = 1000,
-    n_distribution_samples: Annotated[int, typer.Option(min=2, help="Networks per group for the confidence intervals.",
+    n_distribution_samples: Annotated[int, typer.Option(min=2, help="Bootstrap replicates per group for the confidence intervals.",
                                                         rich_help_panel=MEASURES)] = 100,
     n_null: Annotated[int, typer.Option(min=0, help="Random/lattice networks for the normalized measures.",
                                         rich_help_panel=MEASURES)] = 20,
@@ -266,19 +266,24 @@ def _draw_networks(pet_data, build, labels, coords, atlas, setup, formats, outpu
     )
 
 
+def _num(x: float, sign: str = "") -> str:
+    """3 significant digits; floating-point noise around zero (e.g. -2e-16) shown as 0."""
+    return f"{0.0 if abs(x) < 1e-12 else x:{sign}.3g}"
+
+
 def _print_comparisons(result, config: MeasuresConfig) -> None:
     t = result.tables["group_comparisons_global"]
     if t.empty:
         return
     table = Table(title="Group comparisons of the global measures", title_style="bold", header_style="bold cyan")
     for col, justify in [("Measure", "left"), ("Groups", "left"), ("A", "right"), ("B", "right"),
-                         ("B − A", "right"), ("z", "right"), ("p", "right"), ("q", "right")]:
+                         ("B − A", "right"), ("z", "right"), ("p uncorr.", "right"), ("p FDR", "right")]:
         table.add_column(col, justify=justify)
     for r in t.itertuples():
         label = r.label + (" AUC" if r.family == "density_auc" else "")
         style = "bold green" if r.significant else None
-        table.add_row(label, f"{r.group_a} vs {r.group_b}", f"{r.value_a:.3g}", f"{r.value_b:.3g}",
-                      f"{r.difference:+.3g}", f"{r.z:.2f}", f"{r.p_value:.3f}", f"{r.q_value:.3f}", style=style)
+        table.add_row(label, f"{r.group_a} vs {r.group_b}", _num(r.value_a), _num(r.value_b),
+                      _num(r.difference, "+"), f"{r.z:.2f}", f"{r.p_value:.3f}", f"{r.q_value:.3f}", style=style)
     console.print(table)
 
     nodal = result.tables["group_comparisons_nodal"]

@@ -13,7 +13,7 @@ class Setup:
 
 
 class Data:
-    path = os.path.join(os.getcwd(),"input","dummy_mice_data.csv")
+    path = os.path.join(os.getcwd(),"tests","data","dummy_mice_data.csv")
     conventional_r_group1 = os.path.join(os.getcwd(),"tests","data","dummy_r_conventional_group1.csv")
     conventional_r_group1_001 = os.path.join(os.getcwd(),"tests","data","dummy_r_conventional_group1_alpha0.01.csv")
     conventional_r_group2 = os.path.join(os.getcwd(),"tests","data","dummy_r_conventional_group2.csv")

@@ -97,33 +97,24 @@ def _parallel(config: MeasuresConfig, tasks, description: str, total: int) -> li
 
 
 def _sample_distributions(data, build, groups, setup, config, rng) -> Dict[str, List[NetworkMeasures]]:
+    """Bootstrap distribution of every measure: the subjects of the group are resampled with replacement and the
+    group network is rebuilt with the full pipeline (for the MS scheme: sampling, probability map and representative)
+    each time.
+
+    The MS sampled networks themselves are not used: they all pass through the group's probability map, computed from
+    those same samples, so they differ far less than networks from different sets of subjects would, and intervals
+    from them would be much too narrow.
+    """
     samples = {}
     n_dist = config.n_distribution_samples
     for i, g in enumerate(groups):
-        if build.samples is not None:
-            n_avail = build.samples.shape[1]
-            idx = rng.choice(n_avail, size=min(n_dist, n_avail), replace=False)
-            n = build.networks.shape[0]
-            seeds = rng.integers(2**31 - 1, size=len(idx))
-            samples[g] = _parallel(
-                config,
-                (
-                    delayed(compute_network_measures)(
-                        build.samples[:, k, i].reshape(n, n), build.raw_samples[:, k, i].reshape(n, n), config, int(s)
-                    )
-                    for k, s in zip(idx, seeds)
-                ),
-                f"Measures of {len(idx)} MS networks of {g}",
-                len(idx),
-            )
-        else:
-            seeds = rng.integers(2**31 - 1, size=n_dist)
-            samples[g] = _parallel(
-                config,
-                (delayed(_bootstrap_task)(data[i][0], setup, config, int(s)) for s in seeds),
-                f"Measures of {n_dist} bootstrap networks of {g}",
-                n_dist,
-            )
+        seeds = rng.integers(2**31 - 1, size=n_dist)
+        samples[g] = _parallel(
+            config,
+            (delayed(_bootstrap_task)(data[i][0], setup, config, int(s)) for s in seeds),
+            f"Bootstrap of {g} ({n_dist} rebuilt networks)",
+            n_dist,
+        )
     return samples
 
 
