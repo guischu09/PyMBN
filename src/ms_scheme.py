@@ -4,7 +4,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 from joblib import Parallel, delayed
 
-from .ms_config import MSConfig, SamplingType
+from .ms_config import MSConfig, Representative, SamplingType
 from .console import track
 from .inputs import PetData
 from .mbn_statistics import (
@@ -154,6 +154,11 @@ def ms_group_network(
     iu = np.triu_indices(n, 1)
 
     rows = [gen_rows(setup, n_rows) for _ in range(setup.n_samples)]  # same random sequence as sample_data
+    on_gpu = _gpu_prob_map(x, rows, setup, n)
+    if on_gpu is not None:
+        prob_mat, k = on_gpu
+        weights, corrected = _sample_networks(x[rows[k]][None], setup)
+        return np.where(prob_mat > setup.theta, corrected[0], 0.0), weights[0], prob_mat
     raw_upper = np.empty((len(iu[0]), setup.n_samples))
     prob_mat = np.zeros((n, n))
     for idx in track(_batches(rows, BATCH_SIZE), f"{setup.n_samples} {setup.random_type} networks",
@@ -167,6 +172,24 @@ def ms_group_network(
     weights, corrected = _sample_networks(x[rows[k]][None], setup)
     network = np.where(prob_mat > setup.theta, corrected[0], 0.0)  # Eq. 5
     return network, weights[0], prob_mat
+
+
+def _gpu_prob_map(x: np.ndarray, rows: List[np.ndarray], setup: MSConfig, n: int) -> Optional[Tuple[np.ndarray, int]]:
+    """Probability map and representative sample computed on the GPU (see gpu.py), or None to use the CPU."""
+    from . import gpu
+
+    if not (gpu.requested() and gpu.supports(setup, n)):
+        return None
+    mean_criterion = setup.criteria_representation == Representative.MEAN
+    out = gpu.ms_build(x, np.stack(rows), setup, want_raw=not mean_criterion)
+    if out is None:
+        return None
+    prob_mat, k, raw_upper = out
+    if not mean_criterion:
+        from .representative import representative_index
+
+        k = representative_index(raw_upper, setup.criteria_representation, n, upper=True)
+    return prob_mat, k
 
 
 def _sample_networks(stack: np.ndarray, setup: MSConfig) -> Tuple[np.ndarray, np.ndarray]:

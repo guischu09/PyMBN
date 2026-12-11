@@ -1,0 +1,7 @@
+# Optional GPU acceleration of the network build (no extra Python packages).
+-r requirements.txt
+
+# System requirement, not installable with pip: the CUDA compiler `nvcc` (CUDA 12+) and an NVIDIA driver.
+# PyMBN compiles its CUDA kernels with nvcc on first use, like the C kernels, and falls back to the CPU without it.
+#   micromamba install -n pymbn -c nvidia -c conda-forge cuda-nvcc
+#   (or: sudo apt install nvidia-cuda-toolkit)

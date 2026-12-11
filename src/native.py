@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Optional
 
 import numpy as np
@@ -108,9 +109,13 @@ def library() -> ctypes.CDLL:
             digest = hashlib.sha256(f.read()).hexdigest()[:16]
         ext = ".dll" if sys.platform == "win32" else ".dylib" if sys.platform == "darwin" else ".so"
         target = os.path.join(_cache_dir(), f"kernels-{digest}-{platform.machine()}{ext}")
-        if not os.path.exists(target):
-            logger.info(f"Compiling the C kernels ({SOURCE})")
+        if os.path.exists(target):
+            logger.debug(f"C kernels loaded from the cache: {target}")
+        else:
+            logger.info(f"Compiling the C kernels ({SOURCE}); first use, or the source changed (cached in {_cache_dir()})")
+            start = time.perf_counter()
             _compile(SOURCE, target)
+            logger.info(f"C kernels compiled in {time.perf_counter() - start:.1f} s: {target}")
         lib = ctypes.CDLL(target)
         _declare(lib)
     except Exception as e:
