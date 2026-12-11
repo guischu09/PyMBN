@@ -6,11 +6,10 @@ import pickle
 import numpy as np
 from scipy.special import logsumexp
 
-from src.base_classes import MSComputations
 from src.mbn_builder import compute_representative_mbn
 from src.mbn_statistics import multiple_comparison_correction, pearson_correlation, threshold_correction
-from src.ms_scheme import compute_ms, gen_rows, sample_data
-from src.ui_parser import ManualSetup
+from src.ms_scheme import MSComputations, compute_ms, gen_rows, sample_data
+from tests.helpers import legacy_setup
 
 
 def load_demo_data():
@@ -20,9 +19,7 @@ def load_demo_data():
 
 
 def small_setup(**overrides):
-    setup = ManualSetup().get_parameters()
-    setup.n_samples = 20
-    return dataclasses.replace(setup, **overrides)
+    return legacy_setup(**{"n_samples": 20, **overrides})
 
 
 def test_fdr_uses_upper_triangle_only():
@@ -141,3 +138,31 @@ def test_geodesic_criterion_runs():
     ms = _fake_ms()
     w, _ = compute_representative_mbn(ms, small_setup(criteria_representation="geodesic"))
     assert w.shape == (4, 4, 2)
+
+
+import pytest  # noqa: E402
+
+from src.mbn_builder import representative_indices  # noqa: E402
+from src.ms_scheme import ms_group_network  # noqa: E402
+
+
+@pytest.mark.parametrize("criterion", ["mean", "median", "mode", "geodesic"])
+@pytest.mark.parametrize("threshold", [0.0, 0.3])
+def test_memory_light_ms_equals_full_samples(criterion, threshold):
+    """ms_group_network (upper triangles only, representative rebuilt) == compute_ms + representative choice."""
+    rng = np.random.default_rng(5)
+    x = rng.normal(size=(25, 9))
+    x[:, :5] += x[:, [0]]
+    setup = small_setup(criteria_representation=criterion, threshold=threshold, n_samples=40, theta=0.6)
+
+    np.random.seed(11)
+    seed = int(np.random.randint(0, 2**31 - 1))
+    network, raw, prob = ms_group_network(x, setup, seed=seed)
+
+    np.random.seed(11)
+    ms = compute_ms([(x, "g")], setup)
+    k = representative_indices(ms, setup)[0]
+    full_network, _ = compute_representative_mbn(ms, setup)
+    assert np.array_equal(network, full_network[:, :, 0])
+    assert np.array_equal(raw, ms.weights_noncorrected[:, k, 0].reshape(9, 9))
+    assert 0 < np.count_nonzero(np.triu(network, 1)) < 36  # a non-trivial network

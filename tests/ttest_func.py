@@ -237,14 +237,14 @@ import os
 import numpy as np
 import pandas as pd
 
-from src.data_importer import process_data
+from src.inputs import load_data
 from src.mbn_statistics import compute_network_weights, pearson_correlation
 from src.ms_scheme import gen_rows
-from src.ui_parser import ManualSetup as SetupParser
+from tests.helpers import legacy_setup
 
 
 class Data:
-    path = os.path.join(os.getcwd(), "input", "dummy_mice_data.csv")
+    path = os.path.join(os.getcwd(), "tests", "data", "dummy_mice_data.csv")
     coeff_group1 = os.path.join(os.getcwd(), "tests", "data", "coeff_group1.csv")
     pvalue_group1 = os.path.join(os.getcwd(), "tests", "data", "pvalue_group1.csv")
 
@@ -256,14 +256,14 @@ class Setup:
 
 
 def test_coeff():
-    data = process_data(Data.path, Setup)
+    data = load_data(Data.path).groups
     df = pd.read_csv(Data.coeff_group1)
     coeff, _ = pearson_correlation(data[0][0])
     assert np.all(np.isclose(df.values, coeff))
 
 
 def test_ouput_values():
-    data = process_data(Data.path, Setup)
+    data = load_data(Data.path).groups
     df = pd.read_csv(Data.coeff_group1)
     weights, _ = compute_network_weights(data[0][0], Setup)
     assert np.all(np.isclose(df.values, weights))
@@ -272,7 +272,7 @@ def test_ouput_values():
 def test_correlation_order():
     np.random.seed(13)
     n_rows = 19
-    data = process_data(Data.path, Setup)
+    data = load_data(Data.path).groups
     new_rows = gen_rows(Setup, n_rows)
     gen_data_sort = data[0][0][np.sort(new_rows), :]
     gen_data = data[0][0][new_rows, :]
@@ -288,19 +288,18 @@ import os
 import numpy as np
 import pandas as pd
 
-from src.data_importer import process_data
+from src.inputs import load_data
 from src.mbn_builder import compute_conventional
 
 
 class Setup:
     correction_type = "fdr_bh"
-    data_balance = "imbalanced"
     weights = "pearson_correlation"
     threshold = 0.3
 
 
 class Data:
-    path = os.path.join(os.getcwd(), "input", "dummy_mice_data.csv")
+    path = os.path.join(os.getcwd(), "tests", "data", "dummy_mice_data.csv")
     conventional_r_group1 = os.path.join(os.getcwd(), "tests", "data", "dummy_r_conventional_group1.csv")
     conventional_r_group2 = os.path.join(os.getcwd(), "tests", "data", "dummy_r_conventional_group2.csv")
 
@@ -308,7 +307,7 @@ class Data:
 def test_conventional_r_alpha005_group1():
     Setup.alpha = 0.05
     true_weights_group1 = pd.read_csv(Data.conventional_r_group1).values
-    data = process_data(Data.path, Setup)
+    data = load_data(Data.path).groups
     weights_corrected, _ = compute_conventional(data, Setup)
     assert np.all(np.isclose(true_weights_group1, weights_corrected[:, :, 0]))
 
@@ -321,14 +320,13 @@ import os
 import numpy as np
 import pandas as pd
 
-from src.base_classes import MSComputations
-from src.data_importer import process_data
+from src.ms_scheme import MSComputations
+from src.inputs import load_data
 from src.mbn_builder import compute_representative_mbn
 
 
 class Setup:
     correction_type = "fdr_bh"
-    data_balance = "imbalanced"
     weights = "pearson_correlation"
     threshold = 0.3
     alpha = 0.05
@@ -372,7 +370,7 @@ import pickle
 
 import pytest
 
-from src.data_importer import PetData, process_imbalanced
+from src.inputs import load_data
 
 
 class Input2:
@@ -381,24 +379,24 @@ class Input2:
 
 
 def test_check_output_type_list():
-    data = process_imbalanced(Input2.data_path)
+    data = load_data(Input2.data_path).groups
     assert type(data) == list
 
 
 def test_check_type_of_output_list_tuple():
-    data = process_imbalanced(Input.data_path1)
+    data = load_data(Input.data_path1).groups
     for d in data:
         assert type(d) == tuple
 
 
 def test_check_type_of_output_list_tuple_index0():
-    data = process_imbalanced(Input.data_path1)
+    data = load_data(Input.data_path1).groups
     for d in data:
         assert type(d[0]) == np.ndarray
 
 
 def test_check_type_of_output_list_tuple_index1():
-    data = process_imbalanced(Input.data_path1)
+    data = load_data(Input.data_path1).groups
     for d in data:
         assert type(d[1]) == str
 
@@ -410,7 +408,7 @@ import pickle
 import numpy as np
 
 from src.ms_scheme import sample_data
-from src.ui_parser import ManualSetup as SetupParser
+from tests.helpers import legacy_setup
 
 
 class Input:
@@ -424,7 +422,7 @@ def read_input_pickle():
 
 
 def test_output_type():
-    setup = SetupParser().get_parameters()
+    setup = legacy_setup()
     with open(Input.data_path, "rb") as f:
         data = pickle.load(f)
     data_group = data[0]
@@ -433,7 +431,7 @@ def test_output_type():
 
 
 def test_output_types_are_arrays():
-    setup = SetupParser().get_parameters()
+    setup = legacy_setup()
     with open(Input.data_path, "rb") as f:
         data = pickle.load(f)
     data_group = data[0]
@@ -449,7 +447,7 @@ def test_output_types_are_arrays():
 
 
 def test_array_values():
-    setup = SetupParser().get_parameters()
+    setup = legacy_setup()
     np.random.seed(setup.seed)
     with open(Input.data_path, "rb") as f:
         data = pickle.load(f)

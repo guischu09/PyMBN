@@ -4,7 +4,7 @@ import pickle
 import numpy as np
 
 from src.ms_scheme import sample_data
-from src.ui_parser import ManualSetup as SetupParser
+from tests.helpers import legacy_setup
 
 
 class Input:
@@ -18,7 +18,7 @@ def read_input_pickle():
 
 
 def test_output_type():
-    setup = SetupParser().get_parameters()
+    setup = legacy_setup()
     with open(Input.data_path, "rb") as f:
         data = pickle.load(f)
     data_group = data[0]
@@ -27,7 +27,7 @@ def test_output_type():
 
 
 def test_output_types_are_arrays():
-    setup = SetupParser().get_parameters()
+    setup = legacy_setup()
     with open(Input.data_path, "rb") as f:
         data = pickle.load(f)
     data_group = data[0]
@@ -43,7 +43,7 @@ def test_output_types_are_arrays():
 
 
 def test_array_values():
-    setup = SetupParser().get_parameters()
+    setup = legacy_setup()
     np.random.seed(setup.seed)
     with open(Input.data_path, "rb") as f:
         data = pickle.load(f)

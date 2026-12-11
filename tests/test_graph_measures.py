@@ -4,17 +4,8 @@ import bct
 import numpy as np
 import pytest
 
-from src.base_classes import (
-    CorrectionType,
-    DataBalance,
-    EdgeSign,
-    MBNMethod,
-    MeasuresConfig,
-    Representative,
-    SamplingType,
-    Setup,
-    WeightType,
-)
+from src.graph_measures_config import EdgeSign, MeasuresConfig
+from src.ms_config import CorrectionType, MBNMethod, MSConfig, Representative
 from src.mbn_builder import build_network_details
 from src.mbn_graph_analysis import permutation_pvalue, run_graph_analysis
 from src.mbn_measures import (
@@ -104,25 +95,7 @@ def test_options_are_string_enums():
 
 
 def make_setup(method):
-    return Setup(
-        alpha=0.05,
-        theta=0.95,
-        threshold=0.3,
-        weights=WeightType.PEARSON,
-        correction_type=CorrectionType.FDR_BH,
-        criteria_representation=Representative.MEAN,
-        data_balance=DataBalance.IMBALANCED,
-        n_samples_measures=5,
-        plot_3d=False,
-        brain_type="mice/rat",
-        which_plot="all",
-        output_format="png",
-        mbn_method=method,
-        n_samples=8,
-        random_type=SamplingType.BOOTSTRAP,
-        interactive=False,
-        seed=1,
-    )
+    return MSConfig(mbn_method=method, alpha=0.05, theta=0.95, threshold=0.3, n_samples=8, seed=1)
 
 
 @pytest.mark.parametrize("method", [MBNMethod.CONVENTIONAL, MBNMethod.MS_SCHEME])

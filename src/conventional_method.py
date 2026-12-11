@@ -2,8 +2,8 @@ from typing import Tuple
 
 import numpy as np
 
-from .base_classes import Setup
-from .data_importer import PetData
+from .inputs import PetData
+from .ms_config import MSConfig
 from .mbn_statistics import (
     compute_network_weights,
     multiple_comparison_correction,
@@ -11,7 +11,7 @@ from .mbn_statistics import (
 )
 
 
-def compute_conventional(data: PetData, setup: Setup) -> Tuple[np.ndarray, np.ndarray]:
+def compute_conventional(data: PetData, setup: MSConfig) -> Tuple[np.ndarray, np.ndarray]:
     n_vois = data[0][0].shape[1]
     n_groups = len(data)
 
@@ -27,7 +27,7 @@ def compute_conventional(data: PetData, setup: Setup) -> Tuple[np.ndarray, np.nd
     return weights_corrected, pval_corrected
 
 
-def build_convetional_mbn(array: np.ndarray, setup: Setup) -> Tuple[np.ndarray, np.ndarray]:
+def build_convetional_mbn(array: np.ndarray, setup: MSConfig) -> Tuple[np.ndarray, np.ndarray]:
     weights, pvalue = compute_network_weights(array, setup)
     weights_corrected, pvalue_corrected = multiple_comparison_correction(weights, pvalue, setup)
     weights_corrected, pvalue_corrected = threshold_correction(
