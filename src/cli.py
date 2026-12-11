@@ -1,5 +1,6 @@
 """Command-line interface: ``python main.py --help``."""
 
+import logging
 import os
 import time
 from dataclasses import dataclass, replace
@@ -24,7 +25,7 @@ from .config_ui import (
     settings_table,
     to_dict,
 )
-from .console import configure_logging, console
+from .console import add_log_file, configure_logging, console
 from .figure_config import BrainType, OutputFormat
 from .graph_measures_config import MeasuresConfig
 from .inputs import InputError
@@ -46,8 +47,10 @@ GENERAL = "General"
 ExistingFile = dict(exists=True, dir_okay=False, readable=True, resolve_path=True)
 
 DEMO_DIR = Path(__file__).resolve().parent.parent / "input"
-DEMO = dict(data=DEMO_DIR / "dummy_mice_data.csv", coords=DEMO_DIR / "mice_coords.csv",
-            atlas=DEMO_DIR / "mice_atlas.mnc")
+DEMO_PERMUTATIONS = 100  # the demo uses fewer permutations than the paper's 1,000, to finish quickly
+DEMO = dict(
+    data=DEMO_DIR / "dummy_mice_data.csv", coords=DEMO_DIR / "mice_coords.csv", atlas=DEMO_DIR / "mice_atlas.mnc"
+)
 
 USAGE = """[bold red]No data given.[/bold red] PyMBN needs:
 
@@ -94,37 +97,84 @@ def _plan(coords: Optional[Path], atlas: Optional[Path], figures: bool, brain_3d
 
 @app.command()
 def run(
-    data: Annotated[Optional[Path], typer.Option(
-        help="CSV: the group in the first column, then one column per region (header: region names).",
-        rich_help_panel=INPUTS, **ExistingFile)] = None,
-    coords: Annotated[Optional[Path], typer.Option(
-        help="CSV of region coordinates (region, x, y, z). With --atlas, enables the 3D brain figures.",
-        rich_help_panel=INPUTS, **ExistingFile)] = None,
-    atlas: Annotated[Optional[Path], typer.Option(
-        help="Atlas image the coordinates refer to (e.g. MINC). With --coords, enables the 3D brain figures.",
-        rich_help_panel=INPUTS, **ExistingFile)] = None,
-    demo: Annotated[bool, typer.Option("--demo", help="Run on the bundled mouse example (data, coordinates, atlas).",
-                                       rich_help_panel=INPUTS)] = False,
-    set_config: Annotated[bool, typer.Option(
-        "--set-config", help="Review and change the method's settings interactively before running.",
-        rich_help_panel=METHOD)] = False,
-    config_file: Annotated[Optional[Path], typer.Option(
-        "--config", help="JSON settings saved from --set-config (or a previous run's config.json). "
-                         "Default: the paper's settings.", rich_help_panel=METHOD, **ExistingFile)] = None,
-    output_dir: Annotated[Path, typer.Option(help="Where results are written.",
-                                             rich_help_panel=OUTPUTS)] = Path("results"),
-    figures: Annotated[bool, typer.Option(help="Heatmaps, circle plots and 3D brains of the networks.",
-                                          rich_help_panel=OUTPUTS)] = True,
-    brain_3d: Annotated[bool, typer.Option("--brain-3d/--no-brain-3d",
-                                           help="Draw the 3D brains when --coords and --atlas are given.",
-                                           rich_help_panel=OUTPUTS)] = True,
-    brain_type: Annotated[BrainType, typer.Option(help="Species, for the 3D brain view.",
-                                                  rich_help_panel=OUTPUTS)] = BrainType.MICE_RAT,
-    formats: Annotated[List[OutputFormat], typer.Option(
-        "--format", help="Figure format; repeat for several. The 3D brain is always PNG.",
-        rich_help_panel=OUTPUTS)] = [OutputFormat.PNG, OutputFormat.PDF, OutputFormat.SVG],
-    measures: Annotated[bool, typer.Option(help="Graph measures, group statistics and their figures.",
-                                           rich_help_panel=OUTPUTS)] = True,
+    data: Annotated[
+        Optional[Path],
+        typer.Option(
+            help="CSV: the group in the first column, then one column per region (header: region names).",
+            rich_help_panel=INPUTS,
+            **ExistingFile,
+        ),
+    ] = None,
+    coords: Annotated[
+        Optional[Path],
+        typer.Option(
+            help="CSV of region coordinates (region, x, y, z). With --atlas, enables the 3D brain figures.",
+            rich_help_panel=INPUTS,
+            **ExistingFile,
+        ),
+    ] = None,
+    atlas: Annotated[
+        Optional[Path],
+        typer.Option(
+            help="Atlas image the coordinates refer to (e.g. MINC). With --coords, enables the 3D brain figures.",
+            rich_help_panel=INPUTS,
+            **ExistingFile,
+        ),
+    ] = None,
+    demo: Annotated[
+        bool,
+        typer.Option(
+            "--demo", help="Run on the bundled mouse example (data, coordinates, atlas).", rich_help_panel=INPUTS
+        ),
+    ] = False,
+    set_config: Annotated[
+        bool,
+        typer.Option(
+            "--set-config",
+            help="Review and change the method's settings interactively before running.",
+            rich_help_panel=METHOD,
+        ),
+    ] = False,
+    config_file: Annotated[
+        Optional[Path],
+        typer.Option(
+            "--config",
+            help="JSON settings saved from --set-config (or a previous run's config.json). "
+            "Default: the paper's settings.",
+            rich_help_panel=METHOD,
+            **ExistingFile,
+        ),
+    ] = None,
+    output_dir: Annotated[
+        Optional[Path],
+        typer.Option(
+            help="Where results are written (default: results/, or results/demo with --demo).",
+            rich_help_panel=OUTPUTS,
+        ),
+    ] = None,
+    figures: Annotated[
+        bool, typer.Option(help="Heatmaps, circle plots and 3D brains of the networks.", rich_help_panel=OUTPUTS)
+    ] = True,
+    brain_3d: Annotated[
+        bool,
+        typer.Option(
+            "--brain-3d/--no-brain-3d",
+            help="Draw the 3D brains when --coords and --atlas are given.",
+            rich_help_panel=OUTPUTS,
+        ),
+    ] = True,
+    brain_type: Annotated[
+        BrainType, typer.Option(help="Species, for the 3D brain view.", rich_help_panel=OUTPUTS)
+    ] = BrainType.MICE_RAT,
+    formats: Annotated[
+        List[OutputFormat],
+        typer.Option(
+            "--format", help="Figure format; repeat for several. The 3D brain is always PNG.", rich_help_panel=OUTPUTS
+        ),
+    ] = [OutputFormat.PNG, OutputFormat.PDF, OutputFormat.SVG],
+    measures: Annotated[
+        bool, typer.Option(help="Graph measures, group statistics and their figures.", rich_help_panel=OUTPUTS)
+    ] = True,
     workers: Annotated[int, typer.Option(help="Parallel workers (-1: all cores).", rich_help_panel=GENERAL)] = -1,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Debug logging.", rich_help_panel=GENERAL)] = False,
 ):
@@ -139,6 +189,8 @@ def run(
         if any(v is not None for v in (data, coords, atlas)):
             _fail("--demo uses the bundled example; do not combine it with --data, --coords or --atlas.")
         data, coords, atlas, brain_type = DEMO["data"], DEMO["coords"], DEMO["atlas"], BrainType.MICE_RAT
+    if output_dir is None:
+        output_dir = Path("results") / "demo" if demo else Path("results")
     if data is None:
         console.print(Panel(USAGE, title="[bold]python main.py run[/bold]", border_style="red", expand=False))
         raise typer.Exit(2)
@@ -150,6 +202,8 @@ def run(
         dataset = load_data(str(data))
         coords_xyz = load_coords(str(coords), dataset.regions, data.name) if coords is not None else None
         cfg = load_config(str(config_file)) if config_file is not None else MethodConfig.paper()
+        if demo and config_file is None:
+            cfg = replace(cfg, measures=replace(cfg.measures, n_permutations=DEMO_PERMUTATIONS))
     except (InputError, ConfigError) as e:
         _fail(str(e))
     plan = _plan(coords, atlas, figures, brain_3d, measures)
@@ -173,13 +227,24 @@ def run(
             _fail(str(e))
 
     setup = replace(cfg.network, n_workers=workers)
-    config = replace(cfg.measures, output_dir=str(output_dir / "graph_measures"),
-                     figure_formats=tuple(str(f) for f in formats), n_workers=workers)
+    config = replace(
+        cfg.measures,
+        output_dir=str(output_dir / "graph_measures"),
+        figure_formats=tuple(str(f) for f in formats),
+        n_workers=workers,
+    )
     pet_data = dataset.groups
     _print_summary(setup, config, cfg, dataset, data, plan, output_dir)
 
     os.makedirs(output_dir, exist_ok=True)
     save_config(cfg, str(output_dir / "config.json"))
+    add_log_file(str(output_dir / "run.log"))
+    log = logging.getLogger(__name__)
+    log.info(
+        f"Run started: data={data}, groups={[f'{n} (n={x.shape[0]})' for x, n in dataset.groups]}, "
+        f"regions={len(dataset.regions)}, workers={workers}, output={output_dir}"
+    )
+    log.debug(f"Settings: {to_dict(cfg)}")
 
     from .mbn_builder import build_network_details
 
@@ -187,19 +252,24 @@ def run(
     np.random.seed(setup.seed)
     with console.status("Building the group networks..."):
         build = build_network_details(pet_data, setup)
+    log.info(f"Networks built in {time.perf_counter() - start:.1f} s")
     _log_networks(pet_data, build)
     _save_networks(pet_data, build, dataset.regions, output_dir / "networks")
 
     if plan.network_figures:
-        _draw_networks(pet_data, build, dataset.regions, coords_xyz, atlas, plan, brain_type, formats,
-                       output_dir / "networks")
+        _draw_networks(
+            pet_data, build, dataset.regions, coords_xyz, atlas, plan, brain_type, formats, output_dir / "networks"
+        )
 
     if plan.measures:
         from .mbn_graph_analysis import run_graph_analysis
 
+        log.info("Graph analysis started")
         result = run_graph_analysis(pet_data, build, dataset.regions, setup, config)
         _print_comparisons(result, config)
+        _save_analysis(result, cfg, dataset, data, output_dir / "analysis.json")
 
+    log.info(f"Run finished in {time.perf_counter() - start:.1f} s")
     console.print(
         Panel.fit(
             f"Done in {time.perf_counter() - start:.0f} s. Results in [bold]{output_dir}[/bold]",
@@ -210,8 +280,9 @@ def run(
 
 @app.command("config")
 def show_config(
-    config_file: Annotated[Optional[Path], typer.Argument(help="Settings file to show (default: the paper's).",
-                                                          **ExistingFile)] = None,
+    config_file: Annotated[
+        Optional[Path], typer.Argument(help="Settings file to show (default: the paper's).", **ExistingFile)
+    ] = None,
 ):
     """Show the method's settings: the paper's defaults, or those in a settings file."""
     try:
@@ -219,8 +290,15 @@ def show_config(
     except ConfigError as e:
         _fail(str(e))
     title = str(config_file) if config_file else "Paper defaults"
-    console.print(Panel(settings_table(cfg, numbered=False), title=f"[bold]{title}[/bold]", border_style="cyan",
-                        expand=False, padding=(1, 2)))
+    console.print(
+        Panel(
+            settings_table(cfg, numbered=False),
+            title=f"[bold]{title}[/bold]",
+            border_style="cyan",
+            expand=False,
+            padding=(1, 2),
+        )
+    )
 
 
 @app.command("measures")
@@ -270,8 +348,9 @@ def _fail(message: str) -> None:
     raise typer.Exit(1)
 
 
-def _print_summary(setup: MSConfig, config: MeasuresConfig, cfg: MethodConfig, dataset, data_path: Path,
-                   plan: Plan, output_dir: Path) -> None:
+def _print_summary(
+    setup: MSConfig, config: MeasuresConfig, cfg: MethodConfig, dataset, data_path: Path, plan: Plan, output_dir: Path
+) -> None:
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="bold")
     grid.add_column()
@@ -282,7 +361,9 @@ def _print_summary(setup: MSConfig, config: MeasuresConfig, cfg: MethodConfig, d
     method = f"{setup.mbn_method}"
     if setup.mbn_method == MBNMethod.MS_SCHEME:
         method += f" · {setup.n_samples:,} {setup.random_type} samples · {setup.criteria_representation} representative"
-    grid.add_row("Method", method + ("  [dim](paper settings)[/dim]" if paper else "  [yellow](custom settings)[/yellow]"))
+    grid.add_row(
+        "Method", method + ("  [dim](paper settings)[/dim]" if paper else "  [yellow](custom settings)[/yellow]")
+    )
     edges = f"{setup.correction_type} α={setup.alpha:g}"
     if setup.mbn_method == MBNMethod.MS_SCHEME:
         edges += f" · θ={setup.theta:g}"
@@ -293,8 +374,10 @@ def _print_summary(setup: MSConfig, config: MeasuresConfig, cfg: MethodConfig, d
     if plan.network_figures:
         outputs.append("heatmaps, circle plots" + (", 3D brains" if plan.brain_3d else ""))
     if plan.measures:
-        outputs.append(f"graph measures + statistics ({config.n_permutations:,} permutations, "
-                       f"{config.correction_type} α={config.alpha:g})")
+        outputs.append(
+            f"graph measures + statistics ({config.n_permutations:,} permutations, "
+            f"{config.correction_type} α={config.alpha:g})"
+        )
     grid.add_row("Outputs", "\n".join(outputs))
     grid.add_row("Folder", str(output_dir))
     grid.add_row("Workers", "all cores" if setup.n_workers == -1 else str(setup.n_workers))
@@ -329,14 +412,37 @@ def _draw_networks(pet_data, build, regions, coords_xyz, atlas, plan: Plan, brai
             plot_networks_heatmaps(pet_data, build.networks, regions, str(out), output_format=fmt)
             plot_networks_2d(pet_data, build.networks, regions, str(out), output_format=fmt)
         if plan.brain_3d:
-            plot_networks_3d(pet_data, build.networks, regions, str(atlas), coords_xyz, brain_type=brain_type,
-                             results_dir=str(out))
+            plot_networks_3d(
+                pet_data, build.networks, regions, str(atlas), coords_xyz, brain_type=brain_type, results_dir=str(out)
+            )
     import logging
 
     logging.getLogger(__name__).info(
         f"Network figures written to {out} ({', '.join(str(f) for f in dict.fromkeys(formats))}"
         + (", 3D brain as png)" if plan.brain_3d else ")")
     )
+
+
+def _save_analysis(result, cfg: MethodConfig, dataset, data_path: Path, path: Path) -> None:
+    """One JSON with the settings used and the group comparisons, so a result always carries its configuration."""
+    import json
+
+    def records(name: str):
+        # round-trip through pandas' JSON writer so numpy types and NaN (-> null) are handled
+        return json.loads(result.tables[name].to_json(orient="records"))
+
+    doc = {
+        "config": to_dict(cfg),  # reloadable with --config
+        "data": str(data_path),
+        "groups": {name: int(x.shape[0]) for x, name in dataset.groups},
+        "regions": list(dataset.regions),
+        "group_comparisons_global": records("group_comparisons_global"),
+        "group_comparisons_nodal": records("group_comparisons_nodal"),
+    }
+    with open(path, "w") as f:
+        json.dump(doc, f, indent=2)
+        f.write("\n")
+    console.print(f"[green]Wrote[/green] {path}", soft_wrap=True)
 
 
 def _num(x: float, sign: str = "") -> str:
@@ -349,17 +455,36 @@ def _print_comparisons(result, config: MeasuresConfig) -> None:
     if t.empty:
         return
     table = Table(title="Group comparisons of the global measures", title_style="bold", header_style="bold cyan")
-    for col, justify in [("Measure", "left"), ("Groups", "left"), ("A", "right"), ("B", "right"),
-                         ("B − A", "right"), ("z", "right"), ("p uncorr.", "right"), ("p FDR", "right")]:
+    for col, justify in [
+        ("Measure", "left"),
+        ("Groups", "left"),
+        ("A", "right"),
+        ("B", "right"),
+        ("B − A", "right"),
+        ("z", "right"),
+        ("p uncorr.", "right"),
+        ("p FDR", "right"),
+    ]:
         table.add_column(col, justify=justify)
     for r in t.itertuples():
         label = r.label + (" AUC" if r.family == "density_auc" else "")
         style = "bold green" if r.significant else None
-        table.add_row(label, f"{r.group_a} vs {r.group_b}", _num(r.value_a), _num(r.value_b),
-                      _num(r.difference, "+"), f"{r.z:.2f}", f"{r.p_value:.3f}", f"{r.q_value:.3f}", style=style)
+        table.add_row(
+            label,
+            f"{r.group_a} vs {r.group_b}",
+            _num(r.value_a),
+            _num(r.value_b),
+            _num(r.difference, "+"),
+            f"{r.z:.2f}",
+            f"{r.p_value:.3f}",
+            f"{r.q_value:.3f}",
+            style=style,
+        )
     console.print(table)
 
     nodal = result.tables["group_comparisons_nodal"]
     n_sig = int(nodal["significant"].sum()) if not nodal.empty else 0
-    console.print(f"[bold]{int(t['significant'].sum())}[/bold] global and [bold]{n_sig}[/bold] nodal differences "
-                  f"significant at q < {config.alpha} ({config.correction_type}).")
+    console.print(
+        f"[bold]{int(t['significant'].sum())}[/bold] global and [bold]{n_sig}[/bold] nodal differences "
+        f"significant at q < {config.alpha} ({config.correction_type})."
+    )

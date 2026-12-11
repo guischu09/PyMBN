@@ -86,10 +86,11 @@ python main.py measures modularity      # documentation of one measure
 python main.py docs                     # regenerate docs/graph_measures.md after changing a measure
 ```
 
-**Outputs** (in `results/`, or `--output-dir`):
+**Outputs** (in `results/`, `results/demo/` for `--demo`, or `--output-dir`):
 
 | File | Content |
 |---|---|
+| `run.log` | Timestamped log of the run (stages, and progress every 10% of each long step): `tail -f results/run.log` |
 | `config.json` | The settings of the run (reusable with `--config`) |
 | `networks/<group>_network.csv` | Each group's network (region × region weights) |
 | `networks/<group>_heatmap.*`, `<group>_circle_plot.*` (png, pdf, svg), `<group>_brain.png` | Network figures |

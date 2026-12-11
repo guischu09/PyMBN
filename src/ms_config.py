@@ -46,8 +46,11 @@ class WeightType(StrEnum):
     PEARSON = "pearson_correlation"
 
 
-PAPER_ALPHA = 1e-4
+PAPER_ALPHA = 1e-3
 PAPER_N_SAMPLES = 9300
+
+DEFAULT_ALPHA = 5e-2
+DEFAULT_N_SAMPLES = 1000
 
 
 @dataclass
@@ -56,17 +59,17 @@ class MSConfig:
 
     mbn_method: MBNMethod = MBNMethod.MS_SCHEME
     # Significance level of the edge correction.
-    alpha: float = PAPER_ALPHA
+    alpha: float = DEFAULT_ALPHA
     # Pmap threshold: an edge is kept only if it is significant in more than this fraction of the samples.
     # None means 1 - alpha, as in the paper.
     theta: Optional[float] = None
     # Minimum absolute correlation kept (0: no threshold besides the statistical ones, as in the paper).
-    threshold: float = 0.0
+    threshold: float = 0.3
     correction_type: CorrectionType = CorrectionType.FDR_BH
     weights: WeightType = WeightType.PEARSON
     # MS scheme only: number of sampled networks per group (n in the paper), how subjects are resampled, and the
     # criterion that picks the representative network among the samples.
-    n_samples: int = PAPER_N_SAMPLES
+    n_samples: int = DEFAULT_N_SAMPLES
     random_type: SamplingType = SamplingType.BOOTSTRAP
     criteria_representation: Representative = Representative.MEAN
     # Subsampling only: the fraction of subjects removed per sample is drawn uniformly in [min_remov, max_remov]
