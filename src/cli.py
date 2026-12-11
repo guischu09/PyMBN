@@ -95,6 +95,9 @@ def _plan(coords: Optional[Path], atlas: Optional[Path], figures: bool, brain_3d
     return Plan(network_figures=figures, brain_3d=draw_3d, measures=measures, notes=notes)
 
 
+DEFAULT_WORKERS = max(1, (os.cpu_count() or 1) - 4)  # leave some cores free for the rest of the machine
+
+
 @app.command()
 def run(
     data: Annotated[
@@ -175,7 +178,18 @@ def run(
     measures: Annotated[
         bool, typer.Option(help="Graph measures, group statistics and their figures.", rich_help_panel=OUTPUTS)
     ] = True,
-    workers: Annotated[int, typer.Option(help="Parallel workers (-1: all cores).", rich_help_panel=GENERAL)] = -1,
+    workers: Annotated[
+        int,
+        typer.Option(help="Parallel workers (-1: all cores). Default: all cores but 4.", rich_help_panel=GENERAL),
+    ] = DEFAULT_WORKERS,
+    gpu: Annotated[
+        bool,
+        typer.Option(
+            "--gpu",
+            help="Build the MS networks on the NVIDIA GPU (about 15x faster; needs nvcc, see requirements_gpu.txt).",
+            rich_help_panel=GENERAL,
+        ),
+    ] = False,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Debug logging.", rich_help_panel=GENERAL)] = False,
 ):
     """Build the group networks, draw them, and compute and compare their graph measures.
@@ -218,6 +232,13 @@ def run(
             console.print("\n[yellow]Cancelled.[/yellow]")
             raise typer.Exit(1)
 
+    if gpu:  # fail now rather than silently running for hours on the CPU
+        from . import gpu as gpu_module
+
+        os.environ["PYMBN_GPU"] = "1"  # also read by the worker processes
+        if not gpu_module.available():
+            _fail("--gpu needs the CUDA compiler and an NVIDIA driver (see requirements_gpu.txt).")
+
     if plan.measures:  # fail now, not after building the networks
         from .native import NativeBuildError, library
 
@@ -245,6 +266,10 @@ def run(
         f"regions={len(dataset.regions)}, workers={workers}, output={output_dir}"
     )
     log.debug(f"Settings: {to_dict(cfg)}")
+    if gpu:
+        log.info(gpu_module.describe())
+    else:
+        log.info("Networks are built on the CPU (add --gpu to use the NVIDIA GPU).")
 
     from .mbn_builder import build_network_details
 

@@ -95,7 +95,7 @@ def _title(ax, title: str, subtitle: Optional[str] = None, width: int = 22) -> N
     if subtitle is None:
         ax.set_title(title)
         return
-    ax.set_title(title, pad=12)
+    ax.set_title(title, pad=12 + 7 * subtitle.count("\n"))
     ax.annotate(subtitle, xy=(0.5, 1.0), xycoords="axes fraction", xytext=(0, 3), textcoords="offset points",
                 ha="center", va="bottom", fontsize=6, color="0.3")
 
@@ -122,7 +122,10 @@ def _brackets(ax, comparisons: pd.DataFrame, groups: List[str], data_top: float,
     Each bracket gets a fixed fraction of the axes height above the data, so the text never overlaps the data or
     the next bracket whatever the scale of the measure.
     """
+    comparisons = comparisons[comparisons["q_value"] < alpha] if len(comparisons) else comparisons
     n = len(comparisons)
+    if n == 0:
+        return
     data_fraction = max(0.35, 1.0 - 0.04 - n * BRACKET_LEVEL)
     bottom = data_top - data_range
     total = data_range / data_fraction  # y range of the whole axes
@@ -162,7 +165,7 @@ def _group_panel(ax, groups, colors, observed: dict, samples: dict, ci: dict, co
             ax.scatter([x], [v], s=22, color=colors[g], edgecolor="white", linewidth=0.7, zorder=3)
             finite_vals.append(v)
 
-    ax.set_xticks(range(len(groups)), groups)
+    ax.set_xticks(range(len(groups)), groups, rotation=45, ha="right", rotation_mode="anchor")
     ax.set_xlim(-0.6, len(groups) - 0.4)
     _title(ax, title)
     if not finite_vals:
@@ -185,7 +188,7 @@ def plot_global_measures(result, out_dir: str) -> None:
         ("global", "global_measures", [m.name for m in global_measures()]),
         ("density_auc", "density_auc", [m.name for m in density_curve_measures()]),
     ]:
-        fig, axes = _grid(len(items), 6 if family == "global" else 3, 1.6, 1.75)
+        fig, axes = _grid(len(items), 6 if family == "global" else 3, 1.7, 2.1)
         for ax, measure in zip(axes, items):
             sel = (t_glob["family"] == family) & (t_glob["measure"] == measure)
             rows = t_glob[sel].set_index("group")
@@ -212,7 +215,8 @@ def _footnote(fig, result, text: Optional[str] = None) -> None:
     text = text or (
         f"Dot: group network. Bar: {int(c.ci_level * 100)}% interval and violin: distribution over "
         f"{c.n_distribution_samples} bootstrap resamples of the subjects (network rebuilt each time). "
-        f"Brackets: permutation test ({c.n_permutations} permutations). All p-values shown are corrected for multiple "
+        f"Brackets: significant group differences only (permutation test, {c.n_permutations} permutations); no bracket "
+        f"means not significant. p-values are corrected for multiple "
         f"comparisons ({c.correction_type.replace('_', '-').upper()}); * p<{c.alpha}, ** p<0.01, *** p<0.001."
     )
     chars_per_line = int(fig.get_figwidth() * 72 / (5.5 * 0.55))  # 5.5 pt text is about 0.55 em per character
@@ -236,7 +240,7 @@ def plot_density_curves(result, out_dir: str) -> None:
     t_cmp = result.tables["group_comparisons_global"]
     colors = _colors(result.groups)
     items = [m.name for m in density_curve_measures()]
-    fig, axes = _grid(len(items), 3, 2.0, 1.8)
+    fig, axes = _grid(len(items), 3, 2.6, 2.1)
     for ax, measure in zip(axes, items):
         for g in result.groups:
             c = curves[(curves["measure"] == measure) & (curves["group"] == g)].sort_values("density")
@@ -246,11 +250,10 @@ def plot_density_curves(result, out_dir: str) -> None:
         subtitle = None
         if not t_cmp.empty:
             cmp_rows = t_cmp[(t_cmp["family"] == "density_auc") & (t_cmp["measure"] == measure)]
-            pairs = [f"{r.group_a}–{r.group_b}: " if len(cmp_rows) > 1 else "" for r in cmp_rows.itertuples()]
-            subtitle = "AUC: " + ", ".join(
-                f"{p}{ptext(r.q_value)} {stars(r.q_value, result.config.alpha)}"
-                for p, r in zip(pairs, cmp_rows.itertuples())
-            )
+            sig = cmp_rows[cmp_rows["q_value"] < result.config.alpha]
+            subtitle = ("AUC: " + "; ".join(f"{r.group_a} vs {r.group_b} {ptext(r.q_value)}" for r in sig.itertuples())
+                        if len(sig) else "AUC: n.s.")
+            subtitle = textwrap.fill(subtitle, width=56)
         _title(ax, MEASURES[measure].label.replace(" (bin)", ""), subtitle, width=30)
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="outside upper center", ncol=len(result.groups))
@@ -301,25 +304,28 @@ def plot_nodal_differences(result, out_dir: str) -> None:
         z = sub.pivot(index="region", columns="measure", values="z").reindex(index=result.regions, columns=measures)
         q = sub.pivot(index="region", columns="measure", values="q_value").reindex(index=result.regions,
                                                                                    columns=measures)
-        zmax = np.nanmax(np.abs(z.to_numpy())) if np.isfinite(z.to_numpy()).any() else 1.0
-        fig, ax = _figure(figsize=(0.45 * len(measures) + 1.9, 0.26 * len(result.regions) + 1.4))
+        zabs = np.abs(z.to_numpy())
+        zmax = float(np.nanpercentile(zabs, 98)) if np.isfinite(zabs).any() else 1.0  # outliers saturate, not dominate
+        zmax = zmax or 1.0
+        fig, ax = _figure(figsize=(0.5 * len(measures) + 2.4, 0.2 * len(result.regions) + 1.6))
         im = ax.imshow(z.to_numpy(), cmap="RdBu_r", norm=TwoSlopeNorm(0, -zmax, zmax), aspect="auto")
         for (i, j), qv in np.ndenumerate(q.to_numpy()):
             if np.isfinite(qv) and qv < result.config.alpha:
                 # q-value of the significant cells; a light or dark label depending on the cell colour
                 ax.text(j, i, f"{stars(qv, result.config.alpha)}\n{ptext(qv, short=True)}", ha="center",
-                        va="center", fontsize=5.5, fontweight="bold", linespacing=0.85,
+                        va="center", fontsize=4.5, fontweight="bold", linespacing=0.8,
                         color="white" if abs(z.to_numpy()[i, j]) > 0.6 * zmax else "black")
         ax.set_xticks(range(len(measures)), [MEASURES[m].label for m in measures], rotation=45, ha="right")
         ax.set_yticks(range(len(result.regions)), result.regions)
         ax.tick_params(length=0)
         for s in ax.spines.values():
             s.set_visible(False)
-        cb = fig.colorbar(im, ax=ax, shrink=0.6, pad=0.02)
-        cb.set_label(f"z ({b} − {a}) vs permutation null\nnumbers: corrected p-value "
-                     f"({result.config.correction_type.replace('_', '-').upper()}), shown where p < {result.config.alpha}")
+        cb = fig.colorbar(im, ax=ax, shrink=0.25, pad=0.02, extend="both")
+        cb.set_label(f"z ({b} − {a}); colour clipped at 98th pct.")
         cb.outline.set_visible(False)
         ax.set_title(f"Nodal differences, {b} vs {a}")
+        _footnote(fig, result, f"Stars and numbers: corrected p-value ({result.config.correction_type.replace('_', '-').upper()}), "
+                  f"shown where p < {result.config.alpha}.")
         _save(fig, out_dir, f"nodal_differences_{_safe(a)}_vs_{_safe(b)}", result.config.figure_formats)
 
 
@@ -333,32 +339,44 @@ def plot_nodal_profiles(result, out_dir: str) -> None:
     n_g = len(result.groups)
     offsets = (np.arange(n_g) - (n_g - 1) / 2) * 0.22
 
-    fig, axes = _grid(len(measures), 5, 1.7, 0.22 * len(result.regions) + 0.9)
-    y = np.arange(len(result.regions))
+    all_regions = list(result.regions)
+    page = 42  # regions per figure; keeps each figure a readable size
+    pages = [all_regions[k:k + page] for k in range(0, len(all_regions), page)]
+    # avoid a tiny last page
+    if len(pages) > 1 and len(pages[-1]) < page // 3:
+        pages[-2] += pages.pop()
+    for pi, regions in enumerate(pages, 1):
+        _nodal_profile_page(result, regions, measures, t_nod, t_cmp, colors, offsets, n_g,
+                            "nodal_profiles" if len(pages) == 1 else f"nodal_profiles_part{pi}", out_dir)
+
+
+def _nodal_profile_page(result, regions, measures, t_nod, t_cmp, colors, offsets, n_g, name, out_dir) -> None:
+    fig, axes = _grid(len(measures), 5, 2.2, 0.17 * len(regions) + 0.8)
+    y = np.arange(len(regions))
     for k, (ax, measure) in enumerate(zip(axes, measures)):
         for gi, g in enumerate(result.groups):
-            rows = t_nod[(t_nod["measure"] == measure) & (t_nod["group"] == g)].set_index("region").reindex(
-                result.regions)
+            rows = t_nod[(t_nod["measure"] == measure) & (t_nod["group"] == g)].set_index("region").reindex(regions)
             ax.hlines(y + offsets[gi], rows["ci_low"], rows["ci_high"], color=colors[g], lw=0.9, alpha=0.6)
             ax.scatter(rows["value"], y + offsets[gi], s=9, color=colors[g], edgecolor="white", linewidth=0.4,
                        zorder=3, label=g)
-        sig = {}  # region -> smallest q over the group pairs, for the significant ones
+        sig = {}
         if not t_cmp.empty:
             sel = t_cmp[(t_cmp["measure"] == measure) & t_cmp["significant"]]
             sig = sel.groupby("region")["q_value"].min().to_dict()
-        ax.set_yticks(y, result.regions if k % 5 == 0 else [""] * len(y))
-        for lbl, region in zip(ax.get_yticklabels(), result.regions):
+        ax.set_yticks(y, regions if k % 5 == 0 else [""] * len(y))
+        for lbl, region in zip(ax.get_yticklabels(), regions):
             if region in sig:
                 lbl.set_fontweight("bold")
-        for i, region in enumerate(result.regions):
+        for i, region in enumerate(regions):
             if region in sig:
                 q = sig[region]
-                ax.text(1.06, i, f"{stars(q, result.config.alpha)}\n{ptext(q, short=True)}", ha="center",
-                        va="center", fontsize=5, linespacing=0.85, transform=ax.get_yaxis_transform())
+                ax.text(1.02, i, f"{stars(q, result.config.alpha)} {ptext(q, short=True)}", ha="left",
+                        va="center", fontsize=4.5, transform=ax.get_yaxis_transform())
         ax.set_ylim(len(y) - 0.5, -0.5)
         _title(ax, MEASURES[measure].label)
         ax.grid(axis="y", color="0.92", lw=0.5)
         ax.set_axisbelow(True)
+        ax.tick_params(axis="y", labelsize=5)
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="outside upper center", ncol=n_g, handletextpad=0.2, columnspacing=1.2)
     c = result.config
@@ -368,7 +386,7 @@ def plot_nodal_profiles(result, out_dir: str) -> None:
         f"({c.correction_type.replace('_', '-').upper()}; smallest over the group pairs); * p<{c.alpha}, ** p<0.01, "
         f"*** p<0.001."
     ))
-    _save(fig, out_dir, "nodal_profiles", result.config.figure_formats)
+    _save(fig, out_dir, name, result.config.figure_formats)
 
 
 def _safe(name: str) -> str:
